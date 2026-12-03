@@ -42,6 +42,23 @@ class TestTestsRunnerPackage(unittest.TestCase):
             self.assertTrue(any("venv" in c for c in calls))
             self.assertTrue(any("-e" in c and tmp in c for c in calls))
 
+    def test_resolve_venv_skips_editable_without_project_section(self) -> None:
+        """Vérifie qu'un pyproject.toml sans [project] évite UNKNOWN-0.0.0."""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "pyproject.toml").write_text("[tool.tests-runner]\n", encoding="utf-8")
+            calls = []
+
+            def fake_run(cmd, **kwargs):
+                calls.append(cmd)
+                if len(cmd) >= 4 and cmd[2] == "venv":
+                    py_rel = Path("Scripts/python.exe") if os.name == "nt" else Path("bin/python")
+                    py_full = Path(cmd[3]) / py_rel
+                    py_full.parent.mkdir(parents=True, exist_ok=True)
+                    py_full.write_text("", encoding="utf-8")
+
+            with patch("tests_runner.env_discovery.subprocess.run", side_effect=fake_run):
+                resolve_venv_python(tmp)
+            self.assertFalse(any("-e" in c and tmp in c for c in calls))
     def test_parse_failed_tests_arg(self) -> None:
         """Vérifie le découpage d'identifiants par virgules ou espaces."""
         raw_val: str = "test_a, test_b test_c"
@@ -50,6 +67,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
             ["test_a", "test_b", "test_c"],
         )
         self.assertEqual(parse_failed_tests_arg(""), [])
+
     def test_repair_project_urls_svg_and_cleanup(self) -> None:
         """Vérifie la réparation des URLs, SVG et purge temporaire."""
         with tempfile.TemporaryDirectory() as tmp:

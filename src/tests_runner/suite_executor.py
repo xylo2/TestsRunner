@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Callable, List, Optional, Tuple
+from typing import Any, Callable, List, Optional, Tuple
 import unittest
 import warnings
 
@@ -63,20 +63,45 @@ def filter_suite_by_ids(
             if full_id in targets or short_name in targets:
                 filtered.addTest(item)
     return filtered
+class _LiveProgressTestResult(unittest.TextTestResult):
+    """Affiche en direct chaque test exécuté sur stdout pour la console UI."""
+
+    def __init__(
+        self, stream: Any, descriptions: bool, verbosity: int, total_tests: int
+    ) -> None:
+        """Initialise le suivi d'avancement avec le nombre total de tests."""
+        super().__init__(stream, descriptions, verbosity)
+        self.total_tests: int = total_tests
+        self.completed_tests: int = 0
+
+    def startTest(self, test: unittest.TestCase) -> None:
+        """Notifie le démarrage d'un test sur stdout avec vidage immédiat."""
+        super().startTest(test)
+        current_idx: int = self.completed_tests + 1
+        short_id: str = test.id().rsplit(".", 2)[-2:]
+        label: str = ".".join(short_id) if isinstance(short_id, list) else test.id()
+        print(f"[{current_idx}/{self.total_tests}] {label}", flush=True)
+
+    def stopTest(self, test: unittest.TestCase) -> None:
+        """Incrémente le compteur de tests terminés."""
+        self.completed_tests += 1
+        super().stopTest(test)
+
+
 def _resolve_discover_top_dir(start_dir: str, top_level_dir: str) -> str:
     """Retourne le parent de tests/ si tests est un package, sinon start_dir."""
     suite_root: str = os.path.dirname(os.path.abspath(start_dir))
     for p_entry in (suite_root, top_level_dir):
         if p_entry and p_entry not in sys.path:
             sys.path.insert(0, p_entry)
+    for mod_key in [k for k in sys.modules if k == "tests" or k.startswith("tests.")]:
+        del sys.modules[mod_key]
     init_file: str = os.path.join(start_dir, "__init__.py")
     if os.path.isfile(init_file):
         if os.path.normcase(suite_root) != os.path.normcase(os.path.abspath(top_level_dir)):
             return suite_root
         return top_level_dir
     return start_dir
-
-
 def _format_suite_diagnostics(
     suite_label: str,
     total_run: int,
@@ -126,16 +151,19 @@ def run_unittest_suite(
     if total_run == 0:
         return 0, 0, ""
     stream = io.StringIO()
+    runner = unittest.TextTestRunner(
+        stream=stream,
+        verbosity=1,
+        resultclass=lambda s, d, v: _LiveProgressTestResult(s, d, v, total_run),
+    )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+        result = runner.run(suite)
     failed_count: int = len(result.failures) + len(result.errors)
     diag: str = _format_suite_diagnostics(
         suite_label, total_run, failed_count, stream.getvalue(), caught
     )
     return total_run, failed_count, diag
-
-
 def run_node_tests(
     tests_dir: str,
     suite_label: str,

@@ -24,6 +24,20 @@ def _find_existing_venv_python(project_root: str) -> Optional[str]:
     return None
 
 
+def _pyproject_package_info(pyproject: str) -> Tuple[bool, bool]:
+    """Indique si pyproject.toml définit un paquet installable et un extra dev."""
+    if not os.path.isfile(pyproject):
+        return False, False
+    try:
+        raw_txt: str = Path(pyproject).read_text(encoding="utf-8")
+    except OSError:
+        return False, False
+    is_pkg: bool = "[project]" in raw_txt or "[build-system]" in raw_txt
+    has_dev: bool = (
+        "[project.optional-dependencies]" in raw_txt
+        and "dev" in raw_txt.split("[project.optional-dependencies]", 1)[1]
+    )
+    return is_pkg, has_dev
 def _install_venv_deps(venv_py: str, project_root: str, pyproject: str, req_txt: str) -> None:
     """Installe les dépendances (y compris [dev]) et tests_runner dans le .venv."""
     marker: str = os.path.join(os.path.dirname(os.path.dirname(venv_py)), ".deps_installed")
@@ -40,16 +54,20 @@ def _install_venv_deps(venv_py: str, project_root: str, pyproject: str, req_txt:
     )
     print("[VENV] Installation des dépendances du projet...", flush=True)
     subprocess.run([venv_py, "-m", "pip", "install", "--upgrade", "pip"], check=True)
-    if os.path.isfile(pyproject):
+    is_pkg, has_dev = _pyproject_package_info(pyproject)
+    if is_pkg:
         subprocess.run([venv_py, "-m", "pip", "install", "-e", project_root], check=True)
-        subprocess.run([venv_py, "-m", "pip", "install", "-e", f"{project_root}[dev]"], check=False)
-    elif os.path.isfile(req_txt):
+        if has_dev:
+            subprocess.run([venv_py, "-m", "pip", "install", "-e", f"{project_root}[dev]"], check=False)
+    if os.path.isfile(req_txt):
         subprocess.run([venv_py, "-m", "pip", "install", "-r", req_txt], check=True)
     runner_root: str = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     if os.path.isfile(os.path.join(runner_root, "pyproject.toml")):
         subprocess.run([venv_py, "-m", "pip", "install", "--no-deps", "-e", runner_root], check=True)
     with open(marker, "w", encoding="utf-8") as f_m:
         f_m.write("ok\n")
+
+
 def resolve_venv_python(project_root: str) -> Optional[str]:
     """Crée le .venv si absent, installe les dépendances et retourne son Python."""
     curr_exe: str = os.path.normcase(os.path.abspath(sys.executable))
@@ -68,8 +86,6 @@ def resolve_venv_python(project_root: str) -> Optional[str]:
     if os.path.isfile(pyproject) or os.path.isfile(req_txt):
         _install_venv_deps(existing, project_root, pyproject, req_txt)
     return existing if os.path.normcase(os.path.abspath(existing)) != curr_exe else None
-
-
 def copy_to_clipboard(text: str) -> None:
     """Copie text dans le presse-papier système via tkinter."""
     try:
