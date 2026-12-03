@@ -8,7 +8,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import trace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from tests_runner.code_rules import check_directory_rules
@@ -60,51 +59,23 @@ class ClipboardTestRunner:
         )
     def _run_audits(self) -> Tuple[List[str], List[str], List[str]]:
         """Exécute la réparation d'URLs/SVG, les règles SPDX et les tailles."""
-        url_results: Dict[str, int] = repair_project_urls(
-            Path(self.project_root),
-            extra_excluded_dirs=self.config.get("extra_excluded_dirs", []),
-            extra_artifacts=self.config.get("temp_artifacts", []),
-            extra_domains=self.config.get("canonical_domains", {}),
-            url_replacements=self.config.get("url_replacements", {}),
-            repo_name=str(self.config.get("repo_name", "")),
-        )
+        url_results: Dict[str, int] = repair_project_urls(Path(self.project_root), extra_excluded_dirs=self.config.get("extra_excluded_dirs", []), extra_artifacts=self.config.get("temp_artifacts", []), extra_domains=self.config.get("canonical_domains", {}), url_replacements=self.config.get("url_replacements", {}), repo_name=str(self.config.get("repo_name", "")))
         repaired_files: List[str] = sorted(k for k, v in url_results.items() if v)
-        all_errors: List[str] = []
-        all_warnings: List[str] = []
-        require_spdx: bool = bool(self.config.get("require_spdx", True))
-        max_file: int = int(self.config.get("max_file_lines", 250))
-        warn_func: int = int(self.config.get("warn_function_lines", 35))
-        max_func: int = int(self.config.get("max_function_lines", 50))
+        all_errors, all_warnings = [], []
+        require_spdx, max_file, warn_func, max_func = bool(self.config.get("require_spdx", True)), int(self.config.get("max_file_lines", 250)), int(self.config.get("warn_function_lines", 35)), int(self.config.get("max_function_lines", 50))
         for scan_root in resolve_scan_dirs(self.project_root, self.config):
-            all_errors.extend(
-                check_directory_rules(
-                    scan_root, require_spdx=require_spdx, auto_fix=self.auto_fix
-                )
-            )
-            f_errs, f_warns, fn_errs = check_directory_sizes(
-                scan_root,
-                max_file_lines=max_file,
-                warn_func_lines=warn_func,
-                max_func_lines=max_func,
-            )
+            all_errors.extend(check_directory_rules(scan_root, require_spdx=require_spdx, auto_fix=self.auto_fix))
+            f_errs, f_warns, fn_errs = check_directory_sizes(scan_root, max_file_lines=max_file, warn_func_lines=warn_func, max_func_lines=max_func)
             all_errors.extend(f_errs + fn_errs)
             all_warnings.extend(f_warns)
         return all_errors, all_warnings, repaired_files
 
-    def _execute_suites(
-        self, v8_cov_dir: Optional[str] = None
-    ) -> Tuple[int, int, List[str]]:
+    def _execute_suites(self, v8_cov_dir: Optional[str] = None) -> Tuple[int, int, List[str]]:
         """Exécute toutes les suites Python et Node.js découvertes."""
-        total_tests: int = 0
-        total_failed: int = 0
-        blocks: List[str] = []
+        total_tests, total_failed, blocks = 0, 0, []
         fail_warn: bool = bool(self.config.get("fail_on_warnings", False))
-        for label, tests_dir, top_dir in discover_project_suites(
-            self.project_root, self.config
-        ):
-            run_cnt, fail_cnt, diag = run_unittest_suite(
-                tests_dir, top_dir, label, test_filter=self.failed_tests or None
-            )
+        for label, tests_dir, top_dir in discover_project_suites(self.project_root, self.config):
+            run_cnt, fail_cnt, diag = run_unittest_suite(tests_dir, top_dir, label, test_filter=self.failed_tests or None)
             total_tests += run_cnt
             total_failed += fail_cnt
             if diag:
@@ -112,9 +83,7 @@ class ClipboardTestRunner:
                 if fail_warn and fail_cnt == 0 and "=== WARNINGS " in diag:
                     total_failed += 1
             if not self.failed_tests:
-                js_cnt, js_fail, js_diag = run_node_tests(
-                    tests_dir, f"{label} (JS)", v8_cov_dir=v8_cov_dir
-                )
+                js_cnt, js_fail, js_diag = run_node_tests(tests_dir, f"{label} (JS)", v8_cov_dir=v8_cov_dir)
                 total_tests += js_cnt
                 total_failed += js_fail
                 if js_diag:
@@ -122,26 +91,22 @@ class ClipboardTestRunner:
         return total_tests, total_failed, blocks
 
     def _run_with_coverage(self, audit_errors: List[str]) -> Tuple[int, int, List[str]]:
-        """Exécute les suites sous trace et évalue le seuil de couverture."""
-        tracer = trace.Trace(count=1, trace=0)
+        """Exécute les suites sous coverage.py (extension C rapide)."""
+        import coverage  # type: ignore[import-not-found]
+        scan_dirs: List[str] = resolve_scan_dirs(self.project_root, self.config)
         with tempfile.TemporaryDirectory(prefix="tests_runner_v8_") as v8_dir:
-            total_tests, total_failed, blocks = tracer.runfunc(
-                self._execute_suites, v8_dir
-            )
-            global_rate: float = build_combined_coverage_report(
-                resolve_scan_dirs(self.project_root, self.config),
-                self.project_root, tracer, v8_dir, str(self.coverage_file),
-            )
+            cov = coverage.Coverage(source=scan_dirs or [self.project_root], data_file=None)
+            cov.start()
+            try:
+                total_tests, total_failed, blocks = self._execute_suites(v8_dir)
+            finally:
+                cov.stop()
+            global_rate: float = build_combined_coverage_report(scan_dirs, self.project_root, None, v8_dir, str(self.coverage_file), cov_data=cov.get_data())
         if self.min_coverage is not None and not self.failed_tests and global_rate < self.min_coverage:
-            audit_errors.append(
-                f"Couverture insuffisante : {global_rate:.1f}% < {self.min_coverage:.1f}%"
-            )
+            audit_errors.append(f"Couverture insuffisante : {global_rate:.1f}% < {self.min_coverage:.1f}%")
         return total_tests, total_failed, blocks
 
-    def _emit_and_finish(
-        self, total_tests: int, total_failed: int,
-        audit_errors: List[str], repaired_files: List[str], blocks: List[str],
-    ) -> int:
+    def _emit_and_finish(self, total_tests: int, total_failed: int, audit_errors: List[str], repaired_files: List[str], blocks: List[str]) -> int:
         """Formate le rapport final, l'enregistre et retourne le code de sortie."""
         has_errors: bool = total_failed > 0 or bool(audit_errors)
         fix_note: str = f" ({len(repaired_files)} fichier(s) URL/SVG réparé(s))" if repaired_files else ""
@@ -177,10 +142,7 @@ def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
     venv_py: Optional[str] = resolve_venv_python(os.path.abspath(project_root))
     if venv_py and not os.environ.get("TESTS_RUNNER_VENV_ACTIVE"):
         env = {**os.environ, "TESTS_RUNNER_VENV_ACTIVE": "1"}
-        return subprocess.run(
-            [venv_py, os.path.abspath(sys.argv[0]), *raw_argv],
-            cwd=project_root, env=env, check=False,
-        ).returncode
+        return subprocess.run([venv_py, os.path.abspath(sys.argv[0]), *raw_argv], cwd=project_root, env=env, check=False).returncode
     parser = argparse.ArgumentParser(description="Lanceur de tests et audit qualité IA")
     parser.add_argument("--no-clipboard", action="store_true")
     parser.add_argument("--fix", action="store_true")
@@ -189,12 +151,7 @@ def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--failed-tests", type=str, default="")
     parser.add_argument("--min-coverage", type=float, default=None)
     args = parser.parse_args(raw_argv)
-    return ClipboardTestRunner(
-        project_root=project_root, use_clipboard=not args.no_clipboard,
-        report_file=args.report_file, coverage_file=args.coverage_file,
-        failed_tests=parse_failed_tests_arg(args.failed_tests),
-        min_coverage=args.min_coverage, auto_fix=args.fix,
-    ).run()
+    return ClipboardTestRunner(project_root=project_root, use_clipboard=not args.no_clipboard, report_file=args.report_file, coverage_file=args.coverage_file, failed_tests=parse_failed_tests_arg(args.failed_tests), min_coverage=args.min_coverage, auto_fix=args.fix).run()
 
 
 def main() -> int:

@@ -1,14 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Analyse de couverture par fichier Python via tokenize/AST et trace."""
+"""Analyse de couverture par fichier Python via tokenize/AST, coverage.py ou trace."""
 
 import ast
 from dataclasses import dataclass
 import io
 import os
 import tokenize
-import trace
-from typing import Dict, Iterable, List, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 SKIP_DIRS: Set[str] = {
     "tests", "__pycache__", ".venv", "venv", ".git",
@@ -50,6 +49,8 @@ class CoverageRow:
         if self.executable == 0:
             return 100.0
         return (self.covered / self.executable) * 100.0
+
+
 def _collect_docstring_lines(source: str) -> Set[int]:
     """Identifie les numéros de lignes appartenant aux docstrings via AST."""
     doc_lines: Set[int] = set()
@@ -96,23 +97,36 @@ def get_executable_lines(filepath: str) -> Set[int]:
     except tokenize.TokenError:
         pass
     return exec_lines
-
-
 class CoverageReporter:
     """Calcule et formate le rapport de couverture des modules d'un répertoire."""
 
     def __init__(
-        self, scan_dirs: Iterable[str], base_dir: str, tracer: trace.Trace
+        self,
+        scan_dirs: Iterable[str],
+        base_dir: str,
+        tracer: Optional[Any] = None,
+        cov_data: Optional[Any] = None,
     ) -> None:
-        """Initialise le rapporteur avec dossiers cibles, racine et trace."""
+        """Initialise le rapporteur avec dossiers cibles, racine et coverage/trace."""
         self.scan_dirs: List[str] = [
             os.path.abspath(d) for d in scan_dirs if os.path.isdir(d)
         ]
         self.base_dir: str = os.path.abspath(base_dir)
-        self.tracer: trace.Trace = tracer
+        self.tracer: Optional[Any] = tracer
+        self.cov_data: Optional[Any] = cov_data
+
     def _build_executed_map(self) -> Dict[str, Set[int]]:
         """Regroupe les numéros de lignes exécutées par fichier normalisé."""
         executed_by_file: Dict[str, Set[int]] = {}
+        if self.cov_data is not None:
+            for fname in self.cov_data.measured_files():
+                lines = self.cov_data.lines(fname) or []
+                if lines:
+                    norm_p: str = os.path.normcase(os.path.abspath(fname))
+                    executed_by_file.setdefault(norm_p, set()).update(lines)
+            return executed_by_file
+        if self.tracer is None:
+            return executed_by_file
         for (filename, lineno), hit_count in self.tracer.results().counts.items():
             if hit_count > 0:
                 norm_path: str = os.path.normcase(os.path.abspath(filename))

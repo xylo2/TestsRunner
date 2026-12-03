@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Fusion des rapports de couverture Python (trace) et Node.js (V8)."""
+"""Fusion des rapports de couverture Python (coverage.py) et Node.js (V8)."""
 
 from pathlib import Path
-import trace
-from typing import List
+from typing import Any, List, Optional
 
 from tests_runner.coverage_report import CoverageReporter
 from tests_runner.node_coverage import parse_v8_coverage_dir
@@ -13,13 +12,14 @@ from tests_runner.node_coverage import parse_v8_coverage_dir
 def build_combined_coverage_report(
     scan_dirs: List[str],
     project_root: str,
-    tracer: trace.Trace,
+    tracer: Optional[Any],
     v8_dir: str,
     coverage_file: str,
+    cov_data: Optional[Any] = None,
 ) -> float:
     """Écrit le rapport combiné Python/V8 et retourne le taux global."""
     js_rows, js_exec, js_hit = parse_v8_coverage_dir(v8_dir, project_root)
-    reporter = CoverageReporter(scan_dirs, project_root, tracer)
+    reporter = CoverageReporter(scan_dirs, project_root, tracer=tracer, cov_data=cov_data)
     py_rows = reporter.collect_rows()
     cov_report, py_rate = reporter.format_report_with_rate()
     if js_rows:

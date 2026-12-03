@@ -4,6 +4,7 @@
 
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -35,6 +36,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
                     py_full = Path(cmd[3]) / py_rel
                     py_full.parent.mkdir(parents=True, exist_ok=True)
                     py_full.write_text("", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0)
 
             with patch("tests_runner.env_discovery.subprocess.run", side_effect=fake_run):
                 venv_py = resolve_venv_python(tmp)
@@ -55,6 +57,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
                     py_full = Path(cmd[3]) / py_rel
                     py_full.parent.mkdir(parents=True, exist_ok=True)
                     py_full.write_text("", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0)
 
             with patch("tests_runner.env_discovery.subprocess.run", side_effect=fake_run):
                 resolve_venv_python(tmp)
@@ -110,6 +113,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
             self.assertIn("https://www." + "google" + ".com/search", fixed)
             self.assertIn("https://" + "github" + ".com/user/repo", fixed)
             self.assertIn("https://www." + "mon-domaine" + ".fr/page", fixed)
+
     def test_code_rules_and_sizes(self) -> None:
         """Vérifie la détection SPDX, backticks et tailles JS/Python."""
         with tempfile.TemporaryDirectory() as tmp:
