@@ -76,7 +76,7 @@ class TestSuitesAndCoverage(unittest.TestCase):
                 )
             out_txt: str = captured.getvalue()
             self.assertEqual((total, failed, diag), (2, 0, ""))
-            self.assertIn("[1/1] test_demo", out_txt)
+            self.assertIn("[1/1] Demo/core (1 fichiers)", out_txt)
 
     def test_run_node_tests_mocked(self) -> None:
         """Vérifie l'exécution JS simulée en succès et en échec."""

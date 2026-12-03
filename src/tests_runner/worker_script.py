@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Utilisateur_A
+"""Script worker isolé exécutant un lot de fichiers unittest avec couverture."""
+
+WORKER_SCRIPT: str = """
+import io, json, os, sys, unittest, warnings
+from tests_runner.function_test_adapter import discover_function_tests
+from tests_runner.suite_executor import filter_suite_by_ids, _format_suite_diagnostics
+
+files_json, eff_top, proj_root, label, filter_json, cov_base = sys.argv[1:7]
+cov = None
+if cov_base:
+    import coverage
+    cov = coverage.Coverage(data_file=f"{cov_base}.{os.getpid()}")
+    cov.start()
+for p in (os.path.join(proj_root, "src"), proj_root):
+    if p and os.path.isdir(p) and p not in sys.path:
+        sys.path.insert(0, p)
+loader, suite = unittest.TestLoader(), unittest.TestSuite()
+for tf in json.loads(files_json):
+    t_dir = os.path.dirname(os.path.abspath(tf))
+    if t_dir not in sys.path:
+        sys.path.insert(0, t_dir)
+    suite.addTests(loader.discover(start_dir=t_dir, pattern=os.path.basename(tf), top_level_dir=eff_top))
+    for item in discover_function_tests(t_dir, eff_top):
+        if tf in getattr(item, "_testFunc", lambda: None).__code__.co_filename:
+            suite.addTest(item)
+targets = json.loads(filter_json)
+if targets:
+    suite = filter_suite_by_ids(suite, targets)
+total = suite.countTestCases()
+if total == 0:
+    if cov is not None: cov.stop(); cov.save()
+    print("__WORKER_JSON__:" + json.dumps({"total": 0, "failed": 0, "diag": ""}))
+    sys.exit(0)
+stream = io.StringIO()
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    res = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+if cov is not None: cov.stop(); cov.save()
+failed = len(res.failures) + len(res.errors)
+diag = _format_suite_diagnostics(label, total, failed, stream.getvalue(), caught)
+print("__WORKER_JSON__:" + json.dumps({"total": total, "failed": failed, "diag": diag}))
+"""

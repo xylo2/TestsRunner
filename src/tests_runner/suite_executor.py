@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Exécution isolée et parallèle par fichier des suites unittest et Node.js."""
+"""Exécution hybride rapide (in-process) et isolée (GUI) des suites de tests."""
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
@@ -13,51 +13,11 @@ from typing import Callable, List, Optional, Tuple
 import unittest
 import warnings
 
+from tests_runner.worker_script import WORKER_SCRIPT
+
 MAX_DIAG_CHARS: int = 12000
 
-_WORKER_SCRIPT: str = """
-import io, json, os, sys, unittest, warnings
-from tests_runner.function_test_adapter import discover_function_tests
-from tests_runner.suite_executor import filter_suite_by_ids, _format_suite_diagnostics
 
-test_file, eff_top, proj_root, label, filter_json, cov_base = sys.argv[1:7]
-cov = None
-if cov_base:
-    import coverage
-    cov = coverage.Coverage(data_file=f"{cov_base}.{os.getpid()}")
-    cov.start()
-src_dir = os.path.join(proj_root, "src")
-for p in (os.path.dirname(os.path.abspath(test_file)), src_dir, proj_root):
-    if p and os.path.isdir(p) and p not in sys.path:
-        sys.path.insert(0, p)
-loader = unittest.TestLoader()
-suite = loader.discover(start_dir=os.path.dirname(test_file), pattern=os.path.basename(test_file), top_level_dir=eff_top)
-fn_suite = discover_function_tests(os.path.dirname(test_file), eff_top)
-for item in fn_suite:
-    if test_file in getattr(item, "_testFunc", lambda: None).__code__.co_filename:
-        suite.addTest(item)
-targets = json.loads(filter_json)
-if targets:
-    suite = filter_suite_by_ids(suite, targets)
-total = suite.countTestCases()
-if total == 0:
-    if cov is not None:
-        cov.stop()
-        cov.save()
-    print("__WORKER_JSON__:" + json.dumps({"total": 0, "failed": 0, "diag": ""}))
-    sys.exit(0)
-stream = io.StringIO()
-runner = unittest.TextTestRunner(stream=stream, verbosity=1)
-with warnings.catch_warnings(record=True) as caught:
-    warnings.simplefilter("always")
-    res = runner.run(suite)
-if cov is not None:
-    cov.stop()
-    cov.save()
-failed = len(res.failures) + len(res.errors)
-diag = _format_suite_diagnostics(label, total, failed, stream.getvalue(), caught)
-print("__WORKER_JSON__:" + json.dumps({"total": total, "failed": failed, "diag": diag}))
-"""
 def find_node_binary(search_root: Optional[Path] = None) -> Optional[str]:
     """Recherche l'exécutable Node.js dans l'environnement Python, venv ou PATH."""
     candidates: List[Path] = []
@@ -100,21 +60,19 @@ def filter_suite_by_ids(
                 filtered.addTest(sub)
         else:
             full_id: str = item.id()
-            short_name: str = full_id.rsplit(".", 1)[-1]
-            if full_id in targets or short_name in targets:
+            if full_id in targets or full_id.rsplit(".", 1)[-1] in targets:
                 filtered.addTest(item)
     return filtered
-
-
 def _resolve_discover_top_dir(start_dir: str, top_level_dir: str) -> str:
     """Retourne le parent de tests/ si tests est un package, sinon start_dir."""
     suite_root: str = os.path.dirname(os.path.abspath(start_dir))
-    init_file: str = os.path.join(start_dir, "__init__.py")
-    if os.path.isfile(init_file):
+    if os.path.isfile(os.path.join(start_dir, "__init__.py")):
         if os.path.normcase(suite_root) != os.path.normcase(os.path.abspath(top_level_dir)):
             return suite_root
         return top_level_dir
     return start_dir
+
+
 def _format_suite_diagnostics(
     suite_label: str,
     total_run: int,
@@ -142,18 +100,27 @@ def _format_suite_diagnostics(
     return "\n\n".join(diag_parts)
 
 
-def _run_isolated_test_file(
-    test_file: str,
+def _uses_gui_toolkit(filepath: str) -> bool:
+    """Indique si un fichier de test importe tkinter ou gui_anonymizer."""
+    try:
+        content: str = Path(filepath).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return "tkinter" in content or "gui_anonymizer" in content or "gui_test_helpers" in content
+
+
+def _run_worker_batch(
+    test_files: List[str],
     effective_top: str,
     project_root: str,
     label: str,
     filter_json: str,
     cov_data_file: str,
 ) -> Tuple[int, int, str]:
-    """Exécute un unique fichier test_*.py dans un sous-processus Python."""
+    """Exécute un lot de fichiers test_*.py dans un sous-processus Python."""
     cmd: List[str] = [
-        sys.executable, "-c", _WORKER_SCRIPT,
-        test_file, effective_top, project_root, label, filter_json, cov_data_file,
+        sys.executable, "-c", WORKER_SCRIPT,
+        json.dumps(test_files), effective_top, project_root, label, filter_json, cov_data_file,
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     payload = None
@@ -166,6 +133,23 @@ def _run_isolated_test_file(
         err_out: str = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
         return 1, 1, f"=== CRASH {label} (rc={proc.returncode}) ===\n{err_out}"
     return 0, 0, ""
+def _build_test_batches(start_dir: str, suite_label: str) -> List[Tuple[str, List[str]]]:
+    """Regroupe les tests purs en 1 lot rapide et sépare chaque fichier GUI."""
+    all_files: List[str] = sorted(
+        os.path.join(start_dir, fn)
+        for fn in os.listdir(start_dir)
+        if fn.startswith("test_") and fn.endswith(".py")
+    )
+    core_files: List[str] = [f for f in all_files if not _uses_gui_toolkit(f)]
+    gui_files: List[str] = [f for f in all_files if _uses_gui_toolkit(f)]
+    batches: List[Tuple[str, List[str]]] = []
+    if core_files:
+        batches.append((f"{suite_label}/core ({len(core_files)} fichiers)", core_files))
+    for gf in gui_files:
+        batches.append((f"{suite_label}/{os.path.splitext(os.path.basename(gf))[0]}", [gf]))
+    return batches
+
+
 def run_unittest_suite(
     start_dir: str,
     top_level_dir: str,
@@ -173,33 +157,23 @@ def run_unittest_suite(
     test_filter: Optional[List[str]] = None,
     cov_data_file: Optional[str] = None,
 ) -> Tuple[int, int, str]:
-    """Exécute chaque fichier test_*.py en parallèle dans des sous-processus isolés."""
+    """Exécute les lots de tests en parallèle (max 3 workers pour 4 cœurs)."""
     if not os.path.isdir(start_dir):
         return 0, 0, ""
-    effective_top: str = _resolve_discover_top_dir(start_dir, top_level_dir)
-    test_files: List[str] = sorted(
-        os.path.join(start_dir, fn)
-        for fn in os.listdir(start_dir)
-        if fn.startswith("test_") and fn.endswith(".py")
-    )
-    if not test_files:
+    batches = _build_test_batches(start_dir, suite_label)
+    if not batches:
         return 0, 0, ""
+    effective_top: str = _resolve_discover_top_dir(start_dir, top_level_dir)
     total_run, failed_count, diag_blocks = 0, 0, []
     filter_json: str = json.dumps(test_filter or [])
-    workers: int = min(len(test_files), max(2, os.cpu_count() or 4))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        future_to_name = {
-            pool.submit(
-                _run_isolated_test_file, tf, effective_top, top_level_dir,
-                f"{suite_label}/{os.path.splitext(os.path.basename(tf))[0]}",
-                filter_json, cov_data_file or "",
-            ): os.path.splitext(os.path.basename(tf))[0]
-            for tf in test_files
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futs = {
+            pool.submit(_run_worker_batch, files, effective_top, top_level_dir, lbl, filter_json, cov_data_file or ""): lbl
+            for lbl, files in batches
         }
-        for done_idx, fut in enumerate(as_completed(future_to_name), start=1):
-            mod_name: str = future_to_name[fut]
+        for done_idx, fut in enumerate(as_completed(futs), start=1):
             run_c, fail_c, diag = fut.result()
-            print(f"[{done_idx}/{len(test_files)}] {mod_name}", flush=True)
+            print(f"[{done_idx}/{len(batches)}] {futs[fut]}", flush=True)
             total_run += run_c
             failed_count += fail_c
             if diag:
