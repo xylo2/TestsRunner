@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Exécution isolée par fichier des suites unittest, fonctions test_* et Node.js."""
+"""Exécution isolée et parallèle par fichier des suites unittest et Node.js."""
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 from pathlib import Path
@@ -159,16 +160,12 @@ def _run_isolated_test_file(
     for line in (proc.stdout or "").splitlines():
         if line.startswith("__WORKER_JSON__:"):
             payload = json.loads(line.split(":", 1)[1])
-        elif line.strip():
-            print(line, flush=True)
     if payload is not None:
         return int(payload["total"]), int(payload["failed"]), str(payload["diag"])
     if proc.returncode != 0:
         err_out: str = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
         return 1, 1, f"=== CRASH {label} (rc={proc.returncode}) ===\n{err_out}"
     return 0, 0, ""
-
-
 def run_unittest_suite(
     start_dir: str,
     top_level_dir: str,
@@ -176,7 +173,7 @@ def run_unittest_suite(
     test_filter: Optional[List[str]] = None,
     cov_data_file: Optional[str] = None,
 ) -> Tuple[int, int, str]:
-    """Exécute chaque fichier test_*.py dans un sous-processus isolé."""
+    """Exécute chaque fichier test_*.py en parallèle dans des sous-processus isolés."""
     if not os.path.isdir(start_dir):
         return 0, 0, ""
     effective_top: str = _resolve_discover_top_dir(start_dir, top_level_dir)
@@ -189,16 +186,24 @@ def run_unittest_suite(
         return 0, 0, ""
     total_run, failed_count, diag_blocks = 0, 0, []
     filter_json: str = json.dumps(test_filter or [])
-    for idx, tf in enumerate(test_files, start=1):
-        mod_name: str = os.path.splitext(os.path.basename(tf))[0]
-        print(f"[{idx}/{len(test_files)}] {mod_name}", flush=True)
-        run_c, fail_c, diag = _run_isolated_test_file(
-            tf, effective_top, top_level_dir, f"{suite_label}/{mod_name}", filter_json, cov_data_file or ""
-        )
-        total_run += run_c
-        failed_count += fail_c
-        if diag:
-            diag_blocks.append(diag)
+    workers: int = min(len(test_files), max(2, os.cpu_count() or 4))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        future_to_name = {
+            pool.submit(
+                _run_isolated_test_file, tf, effective_top, top_level_dir,
+                f"{suite_label}/{os.path.splitext(os.path.basename(tf))[0]}",
+                filter_json, cov_data_file or "",
+            ): os.path.splitext(os.path.basename(tf))[0]
+            for tf in test_files
+        }
+        for done_idx, fut in enumerate(as_completed(future_to_name), start=1):
+            mod_name: str = future_to_name[fut]
+            run_c, fail_c, diag = fut.result()
+            print(f"[{done_idx}/{len(test_files)}] {mod_name}", flush=True)
+            total_run += run_c
+            failed_count += fail_c
+            if diag:
+                diag_blocks.append(diag)
     return total_run, failed_count, "\n\n".join(diag_blocks)
 
 
