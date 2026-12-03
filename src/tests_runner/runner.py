@@ -66,6 +66,7 @@ class ClipboardTestRunner:
             extra_artifacts=self.config.get("temp_artifacts", []),
             extra_domains=self.config.get("canonical_domains", {}),
             url_replacements=self.config.get("url_replacements", {}),
+            repo_name=str(self.config.get("repo_name", "")),
         )
         repaired_files: List[str] = sorted(k for k, v in url_results.items() if v)
         all_errors: List[str] = []
@@ -119,6 +120,7 @@ class ClipboardTestRunner:
                 if js_diag:
                     blocks.append(js_diag)
         return total_tests, total_failed, blocks
+
     def _run_with_coverage(self, audit_errors: List[str]) -> Tuple[int, int, List[str]]:
         """Exécute les suites sous trace et évalue le seuil de couverture."""
         tracer = trace.Trace(count=1, trace=0)

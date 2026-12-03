@@ -53,6 +53,8 @@ def cleanup_temp_files(root_dir: Path, extra_artifacts: Iterable[str] = ()) -> i
                 Path(curr_root, fname).unlink(missing_ok=True)
                 removed += 1
     return removed
+
+
 def _repair_svg_and_schemes(text: str) -> Tuple[str, int]:
     """Répare les namespaces SVG tronqués et les schémas http(s) malformés."""
     total_fixes: int = 0
@@ -75,10 +77,24 @@ def _repair_svg_and_schemes(text: str) -> Tuple[str, int]:
         text, n_slash = slash_re.subn(rf"{proto}://\1", text)
         total_fixes += n_slash
     return text, total_fixes
+def _repair_reference_badges(text: str, ci_url: str, scheme: str) -> Tuple[str, int]:
+    """Restaure les définitions de liens de référence Markdown ([ci-badge], etc.)."""
+    lic_badge: str = scheme + "://img." + "shields" + ".io/badge/License-GPLv3-blue.svg"
+    refs: Tuple[Tuple[str, str], ...] = (
+        ("ci-badge", f"{ci_url}/badge.svg"),
+        ("ci-url", ci_url),
+        ("lic-badge", lic_badge),
+    )
+    fixes: int = 0
+    for label, target_url in refs:
+        pat = re.compile(r"^\[" + re.escape(label) + r"\]:\s*\S+$", re.MULTILINE)
+        text, n = pat.subn(f"[{label}]: {target_url}", text)
+        fixes += n
+    return text, fixes
 
 
 def _apply_github_dynamic_rules(
-    text: str, repo_name: str, github_base: str
+    text: str, repo_name: str, github_base: str, scheme: str = "https"
 ) -> Tuple[str, int]:
     """Applique les règles GitHub dynamiques déduites du nom du dépôt."""
     fixes: int = 0
@@ -99,18 +115,18 @@ def _apply_github_dynamic_rules(
     if repo_name:
         ci_url: str = f"{github_base}/xylo2/{repo_name}/actions/workflows/ci.yml"
         badge_re = re.compile(
-            r"\[!\[([^\]]+)\]\("
-            + re.escape(github_base)
-            + r"\)\]\("
-            + re.escape(github_base)
-            + r"\)"
+            r"\[!\[([^\]]+)\]\(" + re.escape(github_base) + r"\)\]\(" + re.escape(github_base) + r"\)"
         )
         text, n_b = badge_re.subn(rf"[![\1]({ci_url}/badge.svg)]({ci_url})", text)
         fixes += n_b
+        text, n_ref = _repair_reference_badges(text, ci_url, scheme)
+        fixes += n_ref
         git_re = re.compile(r"git\+" + re.escape(github_base) + r"(?=[;\s\"'\)]|$)")
         text, n_g = git_re.subn(f"git+{github_base}/xylo2/{repo_name}.git", text)
         fixes += n_g
     return text, fixes
+
+
 def _repair_content(
     text: str,
     repo_name: str = "",
@@ -126,16 +142,12 @@ def _repair_content(
             total_fixes += 1
     text, n_base = _repair_svg_and_schemes(text)
     total_fixes += n_base
-    bare_google = re.compile(
-        re.escape(scheme) + r"://" + r"google\.com(?=[/\"'\s\)>,;]|$)"
-    )
+    bare_google = re.compile(re.escape(scheme) + r"://" + r"google\.com(?=[/\"'\s\)>,;]|$)")
     text, n_g = bare_google.subn(google_base, text)
-    bare_github = re.compile(
-        re.escape(scheme) + r"://www\." + r"github\.com(?=[/\"'\s\)>,;]|$)"
-    )
+    bare_github = re.compile(re.escape(scheme) + r"://www\." + r"github\.com(?=[/\"'\s\)>,;]|$)")
     text, n_gh = bare_github.subn(github_base, text)
     total_fixes += n_g + n_gh
-    text, n_dyn = _apply_github_dynamic_rules(text, repo_name, github_base)
+    text, n_dyn = _apply_github_dynamic_rules(text, repo_name, github_base, scheme=scheme)
     total_fixes += n_dyn
     for src_dom, dst_dom in (extra_domains or {}).items():
         dom_re = re.compile(rf"\b(https?://){re.escape(src_dom)}(?=[/\"'\s\)>,;]|$)")
@@ -150,11 +162,12 @@ def repair_project_urls(
     extra_artifacts: Iterable[str] = (),
     extra_domains: Optional[Dict[str, str]] = None,
     url_replacements: Optional[Dict[str, str]] = None,
+    repo_name: str = "",
 ) -> Dict[str, int]:
     """Parcourt l'arborescence et répare les URLs/SVG altérés dans les fichiers."""
     cleanup_temp_files(root_dir, extra_artifacts=extra_artifacts)
     excluded: Set[str] = EXCLUDED_DIRS | set(extra_excluded_dirs)
-    repo_name: str = root_dir.resolve().name
+    effective_repo: str = repo_name.strip() or root_dir.resolve().name
     results: Dict[str, int] = {}
     for curr_root, dirs, files in os.walk(root_dir):
         dirs[:] = sorted(d for d in dirs if d not in excluded)
@@ -169,7 +182,7 @@ def repair_project_urls(
                 continue
             repaired, count = _repair_content(
                 original,
-                repo_name=repo_name,
+                repo_name=effective_repo,
                 extra_domains=extra_domains,
                 url_replacements=url_replacements,
             )
