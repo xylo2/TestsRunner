@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Utilisateur_A
 """Exécution hybride rapide (in-process) et isolée (GUI) des suites de tests."""
 
+import ast
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 from typing import Callable, List, Optional, Tuple
 import unittest
 import warnings
@@ -16,6 +18,7 @@ import warnings
 from tests_runner.worker_script import WORKER_SCRIPT
 
 MAX_DIAG_CHARS: int = 12000
+_PRINT_LOCK = threading.Lock()
 
 
 def find_node_binary(search_root: Optional[Path] = None) -> Optional[str]:
@@ -101,40 +104,49 @@ def _format_suite_diagnostics(
 
 
 def _uses_gui_toolkit(filepath: str) -> bool:
-    """Indique si un fichier de test importe tkinter ou gui_anonymizer."""
+    """Vérifie via AST si le fichier importe réellement tkinter ou gui_anonymizer."""
     try:
-        content: str = Path(filepath).read_text(encoding="utf-8", errors="replace")
-    except OSError:
+        tree = ast.parse(Path(filepath).read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError):
         return False
-    return "tkinter" in content or "gui_anonymizer" in content or "gui_test_helpers" in content
+    gui_mods = {"tkinter", "gui_anonymizer", "tests.gui_test_helpers"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(a.name.split(".")[0] in gui_mods for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom) and node.module and (node.module in gui_mods or node.module.startswith("tkinter")):
+            return True
+    return False
 
 
 def _run_worker_batch(
-    test_files: List[str],
-    effective_top: str,
-    project_root: str,
-    label: str,
-    filter_json: str,
-    cov_data_file: str,
+    test_files: List[str], effective_top: str, project_root: str,
+    label: str, filter_json: str, cov_data_file: str,
 ) -> Tuple[int, int, str]:
-    """Exécute un lot de fichiers test_*.py dans un sous-processus Python."""
+    """Exécute un lot de fichiers et diffuse chaque test en direct."""
     cmd: List[str] = [
         sys.executable, "-c", WORKER_SCRIPT,
         json.dumps(test_files), effective_top, project_root, label, filter_json, cov_data_file,
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    payload = None
-    for line in (proc.stdout or "").splitlines():
-        if line.startswith("__WORKER_JSON__:"):
-            payload = json.loads(line.split(":", 1)[1])
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    payload, raw_lines = None, []
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        clean = line.rstrip("\r\n")
+        if clean.startswith("__WORKER_JSON__:"):
+            payload = json.loads(clean.split(":", 1)[1])
+        elif clean.startswith("__PROGRESS__:"):
+            with _PRINT_LOCK:
+                print(f"  -> {clean.split(':', 1)[1]}", flush=True)
+        else:
+            raw_lines.append(clean)
+    proc.wait()
     if payload is not None:
         return int(payload["total"]), int(payload["failed"]), str(payload["diag"])
     if proc.returncode != 0:
-        err_out: str = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
-        return 1, 1, f"=== CRASH {label} (rc={proc.returncode}) ===\n{err_out}"
+        return 1, 1, f"=== CRASH {label} (rc={proc.returncode}) ===\n" + "\n".join(raw_lines)
     return 0, 0, ""
 def _build_test_batches(start_dir: str, suite_label: str) -> List[Tuple[str, List[str]]]:
-    """Regroupe les tests purs en 1 lot rapide et sépare chaque fichier GUI."""
+    """Regroupe les tests purs en 1 lot et les tests GUI par paquets de 6."""
     all_files: List[str] = sorted(
         os.path.join(start_dir, fn)
         for fn in os.listdir(start_dir)
@@ -145,8 +157,9 @@ def _build_test_batches(start_dir: str, suite_label: str) -> List[Tuple[str, Lis
     batches: List[Tuple[str, List[str]]] = []
     if core_files:
         batches.append((f"{suite_label}/core ({len(core_files)} fichiers)", core_files))
-    for gf in gui_files:
-        batches.append((f"{suite_label}/{os.path.splitext(os.path.basename(gf))[0]}", [gf]))
+    for i in range(0, len(gui_files), 6):
+        chunk = gui_files[i : i + 6]
+        batches.append((f"{suite_label}/gui_{i // 6 + 1} ({len(chunk)} fichiers)", chunk))
     return batches
 
 
@@ -173,7 +186,8 @@ def run_unittest_suite(
         }
         for done_idx, fut in enumerate(as_completed(futs), start=1):
             run_c, fail_c, diag = fut.result()
-            print(f"[{done_idx}/{len(batches)}] {futs[fut]}", flush=True)
+            with _PRINT_LOCK:
+                print(f"[{done_idx}/{len(batches)}] {futs[fut]}", flush=True)
             total_run += run_c
             failed_count += fail_c
             if diag:

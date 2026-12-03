@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Script worker isolé exécutant un lot de fichiers unittest avec couverture."""
+"""Script worker isolé diffusant chaque test en direct avec couverture."""
 
 WORKER_SCRIPT: str = """
 import io, json, os, sys, unittest, warnings
 from tests_runner.function_test_adapter import discover_function_tests
 from tests_runner.suite_executor import filter_suite_by_ids, _format_suite_diagnostics
+
+class _StreamResult(unittest.TextTestResult):
+    def startTest(self, test):
+        super().startTest(test)
+        print("__PROGRESS__:" + ".".join(test.id().rsplit(".", 2)[-2:]), flush=True)
 
 files_json, eff_top, proj_root, label, filter_json, cov_base = sys.argv[1:7]
 cov = None
@@ -31,14 +36,14 @@ if targets:
 total = suite.countTestCases()
 if total == 0:
     if cov is not None: cov.stop(); cov.save()
-    print("__WORKER_JSON__:" + json.dumps({"total": 0, "failed": 0, "diag": ""}))
+    print("__WORKER_JSON__:" + json.dumps({"total": 0, "failed": 0, "diag": ""}), flush=True)
     sys.exit(0)
 stream = io.StringIO()
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
-    res = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+    res = unittest.TextTestRunner(stream=stream, verbosity=1, resultclass=_StreamResult).run(suite)
 if cov is not None: cov.stop(); cov.save()
 failed = len(res.failures) + len(res.errors)
 diag = _format_suite_diagnostics(label, total, failed, stream.getvalue(), caught)
-print("__WORKER_JSON__:" + json.dumps({"total": total, "failed": failed, "diag": diag}))
+print("__WORKER_JSON__:" + json.dumps({"total": total, "failed": failed, "diag": diag}), flush=True)
 """
