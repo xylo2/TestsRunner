@@ -76,8 +76,7 @@ class TestSuitesAndCoverage(unittest.TestCase):
                 )
             out_txt: str = captured.getvalue()
             self.assertEqual((total, failed, diag), (2, 0, ""))
-            self.assertIn("[1/2] DemoCase.test_alpha", out_txt)
-            self.assertIn("[2/2] DemoCase.test_beta", out_txt)
+            self.assertIn("[1/1] test_demo", out_txt)
 
     def test_run_node_tests_mocked(self) -> None:
         """Vérifie l'exécution JS simulée en succès et en échec."""
@@ -102,6 +101,7 @@ class TestSuitesAndCoverage(unittest.TestCase):
                 cnt, fail, diag = run_node_tests(tmp, "JS", runner_fn=ko_runner)
                 self.assertEqual((cnt, fail), (1, 1))
                 self.assertIn("ÉCHECS JS", diag)
+
     def test_unittest_warnings_and_failure_clipboard(self) -> None:
         """Vérifie warnings, multi-suites et copie presse-papier."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -148,6 +148,7 @@ class TestSuitesAndCoverage(unittest.TestCase):
             lead_clip: str = next(iter(copied))
             self.assertIn("WARNINGS pkg_a", lead_clip)
             self.assertIn("Couverture insuffisante", lead_clip)
+
     def test_coverage_reporter_and_cli_success(self) -> None:
         """Vérifie CoverageReporter et un cycle CLI complet réussi."""
         row_empty = CoverageRow("empty.py", 0, 0, [])

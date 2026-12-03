@@ -1,22 +1,62 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Exécution de suites unittest, fonctions test_* et Node.js."""
+"""Exécution isolée par fichier des suites unittest, fonctions test_* et Node.js."""
 
-import io
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 import unittest
 import warnings
 
-from tests_runner.function_test_adapter import discover_function_tests
-
 MAX_DIAG_CHARS: int = 12000
 
+_WORKER_SCRIPT: str = """
+import io, json, os, sys, unittest, warnings
+from tests_runner.function_test_adapter import discover_function_tests
+from tests_runner.suite_executor import filter_suite_by_ids, _format_suite_diagnostics
 
+test_file, eff_top, proj_root, label, filter_json, cov_base = sys.argv[1:7]
+cov = None
+if cov_base:
+    import coverage
+    cov = coverage.Coverage(data_file=f"{cov_base}.{os.getpid()}")
+    cov.start()
+src_dir = os.path.join(proj_root, "src")
+for p in (os.path.dirname(os.path.abspath(test_file)), src_dir, proj_root):
+    if p and os.path.isdir(p) and p not in sys.path:
+        sys.path.insert(0, p)
+loader = unittest.TestLoader()
+suite = loader.discover(start_dir=os.path.dirname(test_file), pattern=os.path.basename(test_file), top_level_dir=eff_top)
+fn_suite = discover_function_tests(os.path.dirname(test_file), eff_top)
+for item in fn_suite:
+    if test_file in getattr(item, "_testFunc", lambda: None).__code__.co_filename:
+        suite.addTest(item)
+targets = json.loads(filter_json)
+if targets:
+    suite = filter_suite_by_ids(suite, targets)
+total = suite.countTestCases()
+if total == 0:
+    if cov is not None:
+        cov.stop()
+        cov.save()
+    print("__WORKER_JSON__:" + json.dumps({"total": 0, "failed": 0, "diag": ""}))
+    sys.exit(0)
+stream = io.StringIO()
+runner = unittest.TextTestRunner(stream=stream, verbosity=1)
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    res = runner.run(suite)
+if cov is not None:
+    cov.stop()
+    cov.save()
+failed = len(res.failures) + len(res.errors)
+diag = _format_suite_diagnostics(label, total, failed, stream.getvalue(), caught)
+print("__WORKER_JSON__:" + json.dumps({"total": total, "failed": failed, "diag": diag}))
+"""
 def find_node_binary(search_root: Optional[Path] = None) -> Optional[str]:
     """Recherche l'exécutable Node.js dans l'environnement Python, venv ou PATH."""
     candidates: List[Path] = []
@@ -63,39 +103,11 @@ def filter_suite_by_ids(
             if full_id in targets or short_name in targets:
                 filtered.addTest(item)
     return filtered
-class _LiveProgressTestResult(unittest.TextTestResult):
-    """Affiche en direct chaque test exécuté sur stdout pour la console UI."""
-
-    def __init__(
-        self, stream: Any, descriptions: bool, verbosity: int, total_tests: int
-    ) -> None:
-        """Initialise le suivi d'avancement avec le nombre total de tests."""
-        super().__init__(stream, descriptions, verbosity)
-        self.total_tests: int = total_tests
-        self.completed_tests: int = 0
-
-    def startTest(self, test: unittest.TestCase) -> None:
-        """Notifie le démarrage d'un test sur stdout avec vidage immédiat."""
-        super().startTest(test)
-        current_idx: int = self.completed_tests + 1
-        short_id: str = test.id().rsplit(".", 2)[-2:]
-        label: str = ".".join(short_id) if isinstance(short_id, list) else test.id()
-        print(f"[{current_idx}/{self.total_tests}] {label}", flush=True)
-
-    def stopTest(self, test: unittest.TestCase) -> None:
-        """Incrémente le compteur de tests terminés."""
-        self.completed_tests += 1
-        super().stopTest(test)
 
 
 def _resolve_discover_top_dir(start_dir: str, top_level_dir: str) -> str:
     """Retourne le parent de tests/ si tests est un package, sinon start_dir."""
     suite_root: str = os.path.dirname(os.path.abspath(start_dir))
-    for p_entry in (suite_root, top_level_dir):
-        if p_entry and p_entry not in sys.path:
-            sys.path.insert(0, p_entry)
-    for mod_key in [k for k in sys.modules if k == "tests" or k.startswith("tests.")]:
-        del sys.modules[mod_key]
     init_file: str = os.path.join(start_dir, "__init__.py")
     if os.path.isfile(init_file):
         if os.path.normcase(suite_root) != os.path.normcase(os.path.abspath(top_level_dir)):
@@ -129,41 +141,67 @@ def _format_suite_diagnostics(
     return "\n\n".join(diag_parts)
 
 
+def _run_isolated_test_file(
+    test_file: str,
+    effective_top: str,
+    project_root: str,
+    label: str,
+    filter_json: str,
+    cov_data_file: str,
+) -> Tuple[int, int, str]:
+    """Exécute un unique fichier test_*.py dans un sous-processus Python."""
+    cmd: List[str] = [
+        sys.executable, "-c", _WORKER_SCRIPT,
+        test_file, effective_top, project_root, label, filter_json, cov_data_file,
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    payload = None
+    for line in (proc.stdout or "").splitlines():
+        if line.startswith("__WORKER_JSON__:"):
+            payload = json.loads(line.split(":", 1)[1])
+        elif line.strip():
+            print(line, flush=True)
+    if payload is not None:
+        return int(payload["total"]), int(payload["failed"]), str(payload["diag"])
+    if proc.returncode != 0:
+        err_out: str = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+        return 1, 1, f"=== CRASH {label} (rc={proc.returncode}) ===\n{err_out}"
+    return 0, 0, ""
+
+
 def run_unittest_suite(
     start_dir: str,
     top_level_dir: str,
     suite_label: str,
     test_filter: Optional[List[str]] = None,
+    cov_data_file: Optional[str] = None,
 ) -> Tuple[int, int, str]:
-    """Découvre et exécute unittest.TestCase ainsi que les fonctions test_*."""
+    """Exécute chaque fichier test_*.py dans un sous-processus isolé."""
     if not os.path.isdir(start_dir):
         return 0, 0, ""
     effective_top: str = _resolve_discover_top_dir(start_dir, top_level_dir)
-    suite = unittest.TestLoader().discover(
-        start_dir=start_dir, pattern="test_*.py", top_level_dir=effective_top
+    test_files: List[str] = sorted(
+        os.path.join(start_dir, fn)
+        for fn in os.listdir(start_dir)
+        if fn.startswith("test_") and fn.endswith(".py")
     )
-    fn_suite = discover_function_tests(start_dir, effective_top)
-    if fn_suite.countTestCases() > 0:
-        suite.addTest(fn_suite)
-    if test_filter:
-        suite = filter_suite_by_ids(suite, test_filter)
-    total_run: int = suite.countTestCases()
-    if total_run == 0:
+    if not test_files:
         return 0, 0, ""
-    stream = io.StringIO()
-    runner = unittest.TextTestRunner(
-        stream=stream,
-        verbosity=1,
-        resultclass=lambda s, d, v: _LiveProgressTestResult(s, d, v, total_run),
-    )
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        result = runner.run(suite)
-    failed_count: int = len(result.failures) + len(result.errors)
-    diag: str = _format_suite_diagnostics(
-        suite_label, total_run, failed_count, stream.getvalue(), caught
-    )
-    return total_run, failed_count, diag
+    total_run, failed_count, diag_blocks = 0, 0, []
+    filter_json: str = json.dumps(test_filter or [])
+    for idx, tf in enumerate(test_files, start=1):
+        mod_name: str = os.path.splitext(os.path.basename(tf))[0]
+        print(f"[{idx}/{len(test_files)}] {mod_name}", flush=True)
+        run_c, fail_c, diag = _run_isolated_test_file(
+            tf, effective_top, top_level_dir, f"{suite_label}/{mod_name}", filter_json, cov_data_file or ""
+        )
+        total_run += run_c
+        failed_count += fail_c
+        if diag:
+            diag_blocks.append(diag)
+    return total_run, failed_count, "\n\n".join(diag_blocks)
+
+
 def run_node_tests(
     tests_dir: str,
     suite_label: str,

@@ -70,12 +70,14 @@ class ClipboardTestRunner:
             all_warnings.extend(f_warns)
         return all_errors, all_warnings, repaired_files
 
-    def _execute_suites(self, v8_cov_dir: Optional[str] = None) -> Tuple[int, int, List[str]]:
-        """Exécute toutes les suites Python et Node.js découvertes."""
+    def _execute_suites(
+        self, v8_cov_dir: Optional[str] = None, cov_data_file: Optional[str] = None
+    ) -> Tuple[int, int, List[str]]:
+        """Exécute toutes les suites Python (isolées) et Node.js découvertes."""
         total_tests, total_failed, blocks = 0, 0, []
         fail_warn: bool = bool(self.config.get("fail_on_warnings", False))
         for label, tests_dir, top_dir in discover_project_suites(self.project_root, self.config):
-            run_cnt, fail_cnt, diag = run_unittest_suite(tests_dir, top_dir, label, test_filter=self.failed_tests or None)
+            run_cnt, fail_cnt, diag = run_unittest_suite(tests_dir, top_dir, label, test_filter=self.failed_tests or None, cov_data_file=cov_data_file)
             total_tests += run_cnt
             total_failed += fail_cnt
             if diag:
@@ -91,16 +93,16 @@ class ClipboardTestRunner:
         return total_tests, total_failed, blocks
 
     def _run_with_coverage(self, audit_errors: List[str]) -> Tuple[int, int, List[str]]:
-        """Exécute les suites sous coverage.py (extension C rapide)."""
+        """Exécute les suites isolées sous coverage.py parallèle puis fusionne les données."""
         import coverage  # type: ignore[import-not-found]
         scan_dirs: List[str] = resolve_scan_dirs(self.project_root, self.config)
-        with tempfile.TemporaryDirectory(prefix="tests_runner_v8_") as v8_dir:
-            cov = coverage.Coverage(source=scan_dirs or [self.project_root], data_file=None)
-            cov.start()
-            try:
-                total_tests, total_failed, blocks = self._execute_suites(v8_dir)
-            finally:
-                cov.stop()
+        with tempfile.TemporaryDirectory(prefix="tests_runner_cov_") as cov_dir:
+            cov_base: str = os.path.join(cov_dir, ".coverage")
+            v8_dir: str = os.path.join(cov_dir, "v8")
+            os.makedirs(v8_dir, exist_ok=True)
+            total_tests, total_failed, blocks = self._execute_suites(v8_dir, cov_data_file=cov_base)
+            cov = coverage.Coverage(source=scan_dirs or [self.project_root], data_file=cov_base)
+            cov.combine()
             global_rate: float = build_combined_coverage_report(scan_dirs, self.project_root, None, v8_dir, str(self.coverage_file), cov_data=cov.get_data())
         if self.min_coverage is not None and not self.failed_tests and global_rate < self.min_coverage:
             audit_errors.append(f"Couverture insuffisante : {global_rate:.1f}% < {self.min_coverage:.1f}%")
