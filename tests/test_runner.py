@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tests_runner.code_rules import check_directory_rules
 from tests_runner.code_size_checker import check_directory_sizes
@@ -14,11 +15,32 @@ from tests_runner.config_loader import (
     load_project_config,
     parse_failed_tests_arg,
 )
+from tests_runner.env_discovery import resolve_venv_python
 from tests_runner.url_fixer import repair_project_urls
 
 
 class TestTestsRunnerPackage(unittest.TestCase):
     """Vérifie les fonctionnalités principales de tests_runner."""
+
+    def test_resolve_venv_python_bootstraps_when_missing(self) -> None:
+        """Vérifie la création automatique du .venv et pip install -e ."""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+            calls = []
+
+            def fake_run(cmd, **kwargs):
+                calls.append(cmd)
+                if len(cmd) >= 4 and cmd[2] == "venv":
+                    py_rel = Path("Scripts/python.exe") if os.name == "nt" else Path("bin/python")
+                    py_full = Path(cmd[3]) / py_rel
+                    py_full.parent.mkdir(parents=True, exist_ok=True)
+                    py_full.write_text("", encoding="utf-8")
+
+            with patch("tests_runner.env_discovery.subprocess.run", side_effect=fake_run):
+                venv_py = resolve_venv_python(tmp)
+            self.assertIsNotNone(venv_py)
+            self.assertTrue(any("venv" in c for c in calls))
+            self.assertTrue(any("-e" in c and tmp in c for c in calls))
 
     def test_parse_failed_tests_arg(self) -> None:
         """Vérifie le découpage d'identifiants par virgules ou espaces."""
@@ -28,7 +50,6 @@ class TestTestsRunnerPackage(unittest.TestCase):
             ["test_a", "test_b", "test_c"],
         )
         self.assertEqual(parse_failed_tests_arg(""), [])
-
     def test_repair_project_urls_svg_and_cleanup(self) -> None:
         """Vérifie la réparation des URLs, SVG et purge temporaire."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -71,7 +92,6 @@ class TestTestsRunnerPackage(unittest.TestCase):
             self.assertIn("https://www." + "google" + ".com/search", fixed)
             self.assertIn("https://" + "github" + ".com/user/repo", fixed)
             self.assertIn("https://www." + "mon-domaine" + ".fr/page", fixed)
-
     def test_code_rules_and_sizes(self) -> None:
         """Vérifie la détection SPDX, backticks et tailles JS/Python."""
         with tempfile.TemporaryDirectory() as tmp:
