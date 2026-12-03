@@ -16,6 +16,25 @@ SKIP_DIRS: Set[str] = {
 }
 
 
+def format_line_ranges(lines: List[int]) -> str:
+    """Formate une liste triée de numéros de lignes en plages compactes."""
+    if not lines:
+        return ""
+    sorted_lines: List[int] = sorted(set(lines))
+    ranges: List[str] = []
+    start: int = sorted_lines[0]
+    prev: int = start
+    for num in sorted_lines[1:]:
+        if num == prev + 1:
+            prev = num
+            continue
+        ranges.append(f"{start}-{prev}" if start != prev else str(start))
+        start = num
+        prev = num
+    ranges.append(f"{start}-{prev}" if start != prev else str(start))
+    return ", ".join(ranges)
+
+
 @dataclass(frozen=True)
 class CoverageRow:
     """Statistiques de couverture d'un fichier source Python."""
@@ -31,8 +50,6 @@ class CoverageRow:
         if self.executable == 0:
             return 100.0
         return (self.covered / self.executable) * 100.0
-
-
 def _collect_docstring_lines(source: str) -> Set[int]:
     """Identifie les numéros de lignes appartenant aux docstrings via AST."""
     doc_lines: Set[int] = set()
@@ -41,19 +58,25 @@ def _collect_docstring_lines(source: str) -> Set[int]:
     except SyntaxError:
         return doc_lines
     for node in ast.walk(tree):
-        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+        if not isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
             continue
         if not node.body:
             continue
-        first = node.body[0]
-        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
+        first = next(iter(node.body))
+        if (
+            isinstance(first, ast.Expr)
+            and isinstance(first.value, ast.Constant)
+            and isinstance(first.value.value, str)
+        ):
             end_ln: int = getattr(first, "end_lineno", first.lineno)
             doc_lines.update(range(first.lineno, end_ln + 1))
     return doc_lines
 
 
 def get_executable_lines(filepath: str) -> Set[int]:
-    """Retourne les numéros de lignes contenant des instructions Python exécutables."""
+    """Retourne les numéros de lignes contenant des instructions exécutables."""
     try:
         with open(filepath, "r", encoding="utf-8", errors="replace") as f_in:
             source: str = f_in.read()
@@ -78,25 +101,34 @@ def get_executable_lines(filepath: str) -> Set[int]:
 class CoverageReporter:
     """Calcule et formate le rapport de couverture des modules d'un répertoire."""
 
-    def __init__(self, scan_dirs: Iterable[str], base_dir: str, tracer: trace.Trace) -> None:
-        """Initialise le rapporteur avec les dossiers cibles, la racine et l'instance trace."""
-        self.scan_dirs: List[str] = [os.path.abspath(d) for d in scan_dirs if os.path.isdir(d)]
+    def __init__(
+        self, scan_dirs: Iterable[str], base_dir: str, tracer: trace.Trace
+    ) -> None:
+        """Initialise le rapporteur avec dossiers cibles, racine et trace."""
+        self.scan_dirs: List[str] = [
+            os.path.abspath(d) for d in scan_dirs if os.path.isdir(d)
+        ]
         self.base_dir: str = os.path.abspath(base_dir)
         self.tracer: trace.Trace = tracer
-
-    def collect_rows(self) -> List[CoverageRow]:
-        """Collecte les métriques de couverture pour chaque module Python des dossiers."""
-        counts: Dict[tuple, int] = self.tracer.results().counts
+    def _build_executed_map(self) -> Dict[str, Set[int]]:
+        """Regroupe les numéros de lignes exécutées par fichier normalisé."""
         executed_by_file: Dict[str, Set[int]] = {}
-        for (filename, lineno), hit_count in counts.items():
+        for (filename, lineno), hit_count in self.tracer.results().counts.items():
             if hit_count > 0:
                 norm_path: str = os.path.normcase(os.path.abspath(filename))
                 executed_by_file.setdefault(norm_path, set()).add(lineno)
+        return executed_by_file
+
+    def collect_rows(self) -> List[CoverageRow]:
+        """Collecte les métriques de couverture pour chaque module Python."""
+        executed_by_file: Dict[str, Set[int]] = self._build_executed_map()
         rows: List[CoverageRow] = []
         seen: Set[str] = set()
         for root_dir in self.scan_dirs:
             for curr_root, dirs, files in os.walk(root_dir):
-                dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+                dirs[:] = sorted(
+                    d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
+                )
                 for fname in sorted(files):
                     if not fname.endswith(".py") or fname.startswith("test_") or fname == "__init__.py":
                         continue
@@ -107,9 +139,8 @@ class CoverageReporter:
                     seen.add(norm_key)
                     exec_lines: Set[int] = get_executable_lines(full_path)
                     hit_lines: Set[int] = executed_by_file.get(norm_key, set()) & exec_lines
-                    missing: List[int] = sorted(exec_lines - hit_lines)
                     rel_path: str = os.path.relpath(full_path, self.base_dir).replace("\\", "/")
-                    rows.append(CoverageRow(rel_path, len(exec_lines), len(hit_lines), missing))
+                    rows.append(CoverageRow(rel_path, len(exec_lines), len(hit_lines), sorted(exec_lines - hit_lines)))
         return rows
 
     def compute_global_rate(self, rows: List[CoverageRow]) -> float:
@@ -123,24 +154,18 @@ class CoverageReporter:
         rows: List[CoverageRow] = self.collect_rows()
         if not rows:
             return "Aucun module source mesurable pour la couverture.", 100.0
-        lines: List[str] = [
-            "=== RAPPORT DE COUVERTURE ===",
-            f"{'Fichier':<45} {'Stmts':>6} {'Miss':>6} {'Couv.':>7}  Lignes manquantes",
-            "-" * 85,
-        ]
-        tot_exec: int = 0
-        tot_cov: int = 0
+        header: str = f"{'Fichier':<45} {'Stmts':>6} {'Miss':>6} {'Couv.':>7}  Lignes manquantes"
+        lines: List[str] = ["=== RAPPORT DE COUVERTURE ===", header, "-" * 85]
+        tot_exec: int = sum(r.executable for r in rows)
+        tot_cov: int = sum(r.covered for r in rows)
         for row in rows:
-            tot_exec += row.executable
-            tot_cov += row.covered
-            miss_count: int = row.executable - row.covered
-            miss_preview: str = ", ".join(str(ln) for ln in row.missing[:10])
-            if len(row.missing) > 10:
-                miss_preview += f" (+{len(row.missing) - 10})"
-            lines.append(f"{row.rel_path:<45} {row.executable:>6} {miss_count:>6} {row.rate:>6.1f}%  {miss_preview}")
+            miss_preview: str = format_line_ranges(row.missing)
+            lines.append(
+                f"{row.rel_path:<45} {row.executable:>6} {row.executable - row.covered:>6} "
+                f"{row.rate:>6.1f}%  {miss_preview}"
+            )
         global_rate: float = self.compute_global_rate(rows)
-        lines.append("-" * 85)
-        lines.append(f"{'TOTAL':<45} {tot_exec:>6} {tot_exec - tot_cov:>6} {global_rate:>6.1f}%")
+        lines.extend(["-" * 85, f"{'TOTAL':<45} {tot_exec:>6} {tot_exec - tot_cov:>6} {global_rate:>6.1f}%"])
         return "\n".join(lines), global_rate
 
     def format_report(self) -> str:

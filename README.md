@@ -43,7 +43,7 @@ pip install -e c:\git\TestsRunner
 ### Depuis GitHub (dépôt `xylo2/TestsRunner`)
 
 ```powershell
-pip install git+https://github.com
+pip install git+https://github.com/xylo2/TestsRunner.git
 ```
 
 ---

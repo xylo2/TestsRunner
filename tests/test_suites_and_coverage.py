@@ -9,6 +9,7 @@ import tempfile
 import trace
 from typing import List
 import unittest
+from unittest.mock import patch
 
 from tests_runner.coverage_report import (
     CoverageReporter,
@@ -53,7 +54,6 @@ class TestSuitesAndCoverage(unittest.TestCase):
         self.assertEqual(filter_suite_by_ids(suite, []).countTestCases(), 2)
         filtered = filter_suite_by_ids(suite, ["test_two"])
         self.assertEqual(filtered.countTestCases(), 1)
-
     def test_run_node_tests_mocked(self) -> None:
         """Vérifie l'exécution JS simulée en succès et en échec."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -68,11 +68,16 @@ class TestSuitesAndCoverage(unittest.TestCase):
                 """Simule un échec node --test."""
                 return subprocess.CompletedProcess(cmd, 1, "", "AssertErr")
 
-            res_ok = run_node_tests(tmp, "JS", runner_fn=ok_runner)
-            self.assertEqual(res_ok, (1, 0, ""))
-            cnt, fail, diag = run_node_tests(tmp, "JS", runner_fn=ko_runner)
-            self.assertEqual((cnt, fail), (1, 1))
-            self.assertIn("ÉCHECS JS", diag)
+            with patch(
+                "tests_runner.suite_executor.find_node_binary",
+                return_value="node",
+            ):
+                res_ok = run_node_tests(tmp, "JS", runner_fn=ok_runner)
+                self.assertEqual(res_ok, (1, 0, ""))
+                cnt, fail, diag = run_node_tests(tmp, "JS", runner_fn=ko_runner)
+                self.assertEqual((cnt, fail), (1, 1))
+                self.assertIn("ÉCHECS JS", diag)
+
     def test_unittest_warnings_and_failure_clipboard(self) -> None:
         """Vérifie warnings, multi-suites et copie presse-papier."""
         with tempfile.TemporaryDirectory() as tmp:

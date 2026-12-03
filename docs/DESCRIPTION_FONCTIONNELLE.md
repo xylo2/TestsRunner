@@ -11,9 +11,9 @@ deux familles de régressions apparaissent fréquemment :
    fenêtre de contexte optimale, fonctions trop longues, perte des en-têtes
    de licence ou des docstrings.
 
-**TestsRunner** centralise ces garde-fous dans un package unique afin d'éviter
-la duplication de scripts `tools/run_tests_clip.py` entre dépôts tout en
-garantissant un comportement homogène.
+**TestsRunner** centralise ces garde-fous dans un package unique fonctionnant
+**sans configuration par défaut** (auto-détection `.venv`, `src/`, suites mono
+ou multi-projets et liens GitHub du dépôt).
 
 ---
 
@@ -24,23 +24,26 @@ Exécuté systématiquement en amont de toute suite de tests sur l'arborescence
 du projet cible (en ignorant `.git`, `.venv`, `node_modules`, `build`, `dist`
 ainsi que `extra_excluded_dirs`) :
 * **Purge des artefacts temporaires** : supprime à la racine `iaexport`,
-  `verification_liens.txt` et tout fichier déclaré dans `temp_artifacts`.
-* **Réparation des schémas et SVG corrompus** : restaure les namespaces SVG
-  W3C, corrige les doubles protocoles, les schémas sans slash et les slashs
-  manquants ou surnuméraires.
+  `verification_liens.txt` et tout fichier déclaré dans `temp_artifacts`,
+  ainsi que tous les fichiers `.tmp_shared_*` dans l'arborescence.
+* **Approche hybride (table prioritaire + déduction dynamique)** :
+  1. Applique en priorité les remplacements exacts déclarés dans
+     `[tool.tests-runner.url_replacements]` si présents.
+  2. Répare ensuite les namespaces SVG W3C, les schémas `http(s)` malformés,
+     les commandes `git+...`, les badges CI `ci.yml` déduits du nom du
+     dépôt courant et les liens vers les dépôts frères.
 * **Normalisation des domaines canoniques** : unifie les domaines de
-  référence ainsi que les correspondances déclarées dans
-  `[tool.tests-runner.canonical_domains]`.
-* **Traçabilité** : journalise dans le résumé final le nombre exact de
-  fichiers réparés lorsqu'une correction a été appliquée.
+  référence ainsi que `[tool.tests-runner.canonical_domains]`.
 ### 2.2. Audit qualité statique (`code_rules` & `code_size_checker`)
 L'audit inspecte les répertoires configurés dans `source_dirs` (sinon `src/`,
 ou la racine du projet) en excluant les dossiers de tests :
 * **Conformité licence** : contrôle la présence du marqueur
   `SPDX-License-Identifier: GPL-3.0-or-later` dans les 300 premiers caractères
   (désactivable via `require_spdx = false`).
-* **Documentation** : analyse l'arbre syntaxique (AST) Python pour exiger une
-  docstring sur chaque module, classe et fonction/méthode.
+* **Documentation & mode `--fix`** : analyse l'arbre syntaxique (AST) Python
+  pour exiger une docstring sur chaque module, classe et fonction/méthode.
+  Avec l'option CLI `--fix`, insère automatiquement l'en-tête SPDX et les
+  docstrings minimales manquantes avant l'audit.
 * **Intégrité syntaxique IA** : rejette tout fichier contenant trois backticks
   consécutifs littéraux.
 * **Gabarit du code** :
@@ -49,26 +52,19 @@ ou la racine du projet) en excluant les dossiers de tests :
   * *Avertissement* si une fonction dépasse `warn_function_lines` (35).
   * *Erreur bloquante* si une fonction dépasse `max_function_lines` (50).
 
-### 2.3. Découverte et exécution des tests (`suite_executor`)
-* **Mode mono-projet** : découvre `tests/test_*.py` et `tests/*.test.js` à la
-  racine du projet.
-* **Mode multi-suites** : si `[tool.tests-runner] suites = [...]` est défini
-  dans `pyproject.toml`, exécute séquentiellement chaque sous-projet déclaré.
-* **Relance sélective** : lorsque `--failed-tests` est fourni, filtre
-  récursivement l'arbre `unittest.TestSuite` sur les identifiants demandés.
-* **Capture des avertissements** : intercepte tous les `warnings` Python et
-  peut les rendre bloquants via `fail_on_warnings = true`.
+### 2.3. Découverte et exécution des tests (`env_discovery` & `suite_executor`)
+* **Bascule d'environnement** : relance automatiquement via l'exécutable
+  `.venv` / `venv` du projet s'il n'est pas déjà actif, et localise `node`
+  dans `.venv` ou le `PATH`.
+* **Découverte automatique des suites** : exécute `tests/` à la racine en
+  mode mono-projet, ou découvre automatiquement tous les sous-dépôts
+  `<dossier>/tests/` (ou `[tool.tests-runner] suites`) en mode multi-suites.
+* **Relance sélective** : lorsque `--failed-tests` (JSON, `|`, virgule ou
+  `WATCH_CLIPBOARD_FAILED_TESTS`) est fourni, filtre récursivement l'arbre
+  `unittest.TestSuite` sur les identifiants demandés.
 
-### 2.4. Mesure de couverture (`coverage_report`)
-Lorsque `--coverage-file` est activé :
-1. Exécute les suites sous supervision de `trace.Trace(count=1, trace=0)`.
-2. Calcule les lignes réellement exécutables de chaque fichier `.py` en
-   filtrant les commentaires, lignes vides et docstrings (`ast` + `tokenize`).
-3. Vérifie le seuil minimal `--min-coverage` (ou `min_coverage` dans
-   `pyproject.toml`) si défini.
-
-### 2.5. Restitution et intégration outillage (`runner`)
-* **Sortie standard & code retour** : affiche le résumé (`SUCCÈS` ou `ÉCHEC`)
-  et retourne `0` ou `1`.
-* **Troncature & presse-papier** : limite le rapport d'erreur à 12 000
-  caractères et le copie dans le presse-papier (sauf `--no-clipboard`).
+### 2.4. Mesure de couverture (`coverage_report`) & restitution (`runner`)
+* Supervise l'exécution via `trace.Trace(count=1, trace=0)` lorsque
+  `--coverage-file` est fourni, calcule les lignes exécutables via `ast` +
+  `tokenize`, vérifie `--min-coverage` et copie les échecs (tronqués à
+  12 000 caractères) dans le presse-papier (sauf `--no-clipboard`).

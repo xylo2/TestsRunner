@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Réparation des URLs et SVG altérés par les interfaces web IA et purge temporaire."""
+"""Réparation des URLs/SVG altérés (table ou déduction dynamique) et purge."""
 
 import os
 from pathlib import Path
@@ -12,9 +12,21 @@ EXCLUDED_DIRS: Set[str] = {
     "build", "dist", "node_modules", ".watch_clipboard", ".native_host",
 }
 TARGET_EXTS: Set[str] = {
-    ".py", ".js", ".ts", ".html", ".css", ".svg", ".json", ".md", ".ini", ".toml", ".txt", ".yml", ".yaml",
+    ".py", ".js", ".ts", ".html", ".css", ".svg",
+    ".json", ".md", ".ini", ".toml", ".txt", ".yml", ".yaml",
 }
 DEFAULT_TEMP_ARTIFACTS: Tuple[str, ...] = ("iaexport", "verification_liens.txt")
+KNOWN_SIBLING_REPOS: Tuple[str, ...] = (
+    "AnonVault", "AudioTranscriber", "ContactsNormalizer",
+    "DocumentExtractor", "MediaReader", "TextAnonymizer", "TestsRunner",
+)
+PKG_TO_REPO: Dict[str, str] = {
+    "tests-runner": "TestsRunner",
+    "contact-normalizer": "ContactsNormalizer",
+    "text-anonymizer": "TextAnonymizer",
+    "audio-transcriber": "AudioTranscriber",
+    "document-extractor": "DocumentExtractor",
+}
 
 
 def get_canonical_segments() -> Tuple[str, str, str]:
@@ -26,7 +38,7 @@ def get_canonical_segments() -> Tuple[str, str, str]:
 
 
 def cleanup_temp_files(root_dir: Path, extra_artifacts: Iterable[str] = ()) -> int:
-    """Supprime les fichiers temporaires résiduels à la racine du dossier cible."""
+    """Supprime les temporaires à la racine et les fichiers .tmp_shared_*."""
     removed: int = 0
     targets: Set[str] = set(DEFAULT_TEMP_ARTIFACTS) | set(extra_artifacts)
     for name in sorted(targets):
@@ -34,42 +46,100 @@ def cleanup_temp_files(root_dir: Path, extra_artifacts: Iterable[str] = ()) -> i
         if candidate.is_file():
             candidate.unlink()
             removed += 1
+    for curr_root, dirs, files in os.walk(root_dir):
+        dirs[:] = sorted(d for d in dirs if d not in EXCLUDED_DIRS)
+        for fname in sorted(files):
+            if fname.startswith(".tmp_shared_"):
+                Path(curr_root, fname).unlink(missing_ok=True)
+                removed += 1
     return removed
-
-
 def _repair_svg_and_schemes(text: str) -> Tuple[str, int]:
     """Répare les namespaces SVG tronqués et les schémas http(s) malformés."""
     total_fixes: int = 0
     w3_ns: str = "http" + "://www." + "w3" + ".org/2000/svg"
-    svg_broken = re.compile(r'xmlns\s*=\s*"http:?/*(?:www\.)?w3\.org(?:/2000/svg)?"', re.IGNORECASE)
+    svg_broken = re.compile(
+        r'xmlns\s*=\s*"http:?/*(?:www\.)?w3\.org(?:/2000/svg)?"', re.IGNORECASE
+    )
     text, n_svg = svg_broken.subn(f'xmlns="{w3_ns}"', text)
     total_fixes += n_svg
     for proto in ("https", "http"):
         dup_proto = re.compile(rf"\b{proto}://{proto}://", re.IGNORECASE)
         text, n_dup = dup_proto.subn(f"{proto}://", text)
         total_fixes += n_dup
-        missing_slashes = re.compile(rf"\b{proto}:(?!//)([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)")
-        text, n_miss = missing_slashes.subn(rf"{proto}://\1", text)
+        miss_re = re.compile(rf"\b{proto}:(?!//)([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)")
+        text, n_miss = miss_re.subn(rf"{proto}://\1", text)
         total_fixes += n_miss
-        malformed_slashes = re.compile(rf"\b{proto}:/(?:={{0}}|/+)(?!/\s)([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)")
-        text, n_slash = malformed_slashes.subn(rf"{proto}://\1", text)
+        slash_re = re.compile(
+            rf"\b{proto}:/(?:={{0}}|/+)(?!/\s)([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)"
+        )
+        text, n_slash = slash_re.subn(rf"{proto}://\1", text)
         total_fixes += n_slash
     return text, total_fixes
 
 
-def _repair_content(text: str, extra_domains: Optional[Dict[str, str]] = None) -> Tuple[str, int]:
-    """Corrige les schémas d'URL altérés, les SVG et normalise les domaines cibles."""
+def _apply_github_dynamic_rules(
+    text: str, repo_name: str, github_base: str
+) -> Tuple[str, int]:
+    """Applique les règles GitHub dynamiques déduites du nom du dépôt."""
+    fixes: int = 0
+    for proj in KNOWN_SIBLING_REPOS:
+        old_lnk: str = f"[{proj}]({github_base})"
+        new_lnk: str = f"[{proj}]({github_base}/xylo2/{proj})"
+        if old_lnk in text:
+            text = text.replace(old_lnk, new_lnk)
+            fixes += 1
+    for pkg_name, target_repo in PKG_TO_REPO.items():
+        pkg_re = re.compile(
+            rf"({re.escape(pkg_name)}\s*@\s*git\+)"
+            + re.escape(github_base)
+            + r"(?=[;\s\"'\)]|$)"
+        )
+        text, n_pkg = pkg_re.subn(rf"\1{github_base}/xylo2/{target_repo}.git", text)
+        fixes += n_pkg
+    if repo_name:
+        ci_url: str = f"{github_base}/xylo2/{repo_name}/actions/workflows/ci.yml"
+        badge_re = re.compile(
+            r"\[!\[([^\]]+)\]\("
+            + re.escape(github_base)
+            + r"\)\]\("
+            + re.escape(github_base)
+            + r"\)"
+        )
+        text, n_b = badge_re.subn(rf"[![\1]({ci_url}/badge.svg)]({ci_url})", text)
+        fixes += n_b
+        git_re = re.compile(r"git\+" + re.escape(github_base) + r"(?=[;\s\"'\)]|$)")
+        text, n_g = git_re.subn(f"git+{github_base}/xylo2/{repo_name}.git", text)
+        fixes += n_g
+    return text, fixes
+def _repair_content(
+    text: str,
+    repo_name: str = "",
+    extra_domains: Optional[Dict[str, str]] = None,
+    url_replacements: Optional[Dict[str, str]] = None,
+) -> Tuple[str, int]:
+    """Applique la table explicite puis les règles dynamiques sur le contenu."""
     scheme, google_base, github_base = get_canonical_segments()
-    text, total_fixes = _repair_svg_and_schemes(text)
-    bare_google = re.compile(re.escape(scheme) + r"://" + r"google\.com(?=[/\"'\s\)>,;]|$)")
+    total_fixes: int = 0
+    for old_s, new_s in (url_replacements or {}).items():
+        if old_s and old_s in text:
+            text = text.replace(old_s, new_s)
+            total_fixes += 1
+    text, n_base = _repair_svg_and_schemes(text)
+    total_fixes += n_base
+    bare_google = re.compile(
+        re.escape(scheme) + r"://" + r"google\.com(?=[/\"'\s\)>,;]|$)"
+    )
     text, n_g = bare_google.subn(google_base, text)
-    total_fixes += n_g
-    bare_github = re.compile(re.escape(scheme) + r"://www\." + r"github\.com(?=[/\"'\s\)>,;]|$)")
+    bare_github = re.compile(
+        re.escape(scheme) + r"://www\." + r"github\.com(?=[/\"'\s\)>,;]|$)"
+    )
     text, n_gh = bare_github.subn(github_base, text)
-    total_fixes += n_gh
-    for src_domain, dst_domain in (extra_domains or {}).items():
-        dom_re = re.compile(rf"\b(https?://){re.escape(src_domain)}(?=[/\"'\s\)>,;]|$)")
-        text, n_dom = dom_re.subn(rf"\1{dst_domain}", text)
+    total_fixes += n_g + n_gh
+    text, n_dyn = _apply_github_dynamic_rules(text, repo_name, github_base)
+    total_fixes += n_dyn
+    for src_dom, dst_dom in (extra_domains or {}).items():
+        dom_re = re.compile(rf"\b(https?://){re.escape(src_dom)}(?=[/\"'\s\)>,;]|$)")
+        text, n_dom = dom_re.subn(rf"\1{dst_dom}", text)
         total_fixes += n_dom
     return text, total_fixes
 
@@ -79,10 +149,12 @@ def repair_project_urls(
     extra_excluded_dirs: Iterable[str] = (),
     extra_artifacts: Iterable[str] = (),
     extra_domains: Optional[Dict[str, str]] = None,
+    url_replacements: Optional[Dict[str, str]] = None,
 ) -> Dict[str, int]:
-    """Parcourt l'arborescence et répare les URLs/SVG altérés dans les fichiers texte."""
+    """Parcourt l'arborescence et répare les URLs/SVG altérés dans les fichiers."""
     cleanup_temp_files(root_dir, extra_artifacts=extra_artifacts)
     excluded: Set[str] = EXCLUDED_DIRS | set(extra_excluded_dirs)
+    repo_name: str = root_dir.resolve().name
     results: Dict[str, int] = {}
     for curr_root, dirs, files in os.walk(root_dir):
         dirs[:] = sorted(d for d in dirs if d not in excluded)
@@ -95,7 +167,12 @@ def repair_project_urls(
                 original: str = fpath.read_text(encoding="utf-8")
             except UnicodeDecodeError:
                 continue
-            repaired, count = _repair_content(original, extra_domains=extra_domains)
+            repaired, count = _repair_content(
+                original,
+                repo_name=repo_name,
+                extra_domains=extra_domains,
+                url_replacements=url_replacements,
+            )
             rel_key: str = fpath.relative_to(root_dir).as_posix()
             modified: int = 1 if (count > 0 and repaired != original) else 0
             results[rel_key] = modified

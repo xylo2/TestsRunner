@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Exécution de suites unittest et Node.js avec capture d'avertissements et troncature."""
+"""Exécution de suites unittest et Node.js avec capture d'avertissements."""
 
 import io
 import os
+from pathlib import Path
+import shutil
 import subprocess
 import sys
 from typing import Callable, List, Optional, Tuple
@@ -11,6 +13,24 @@ import unittest
 import warnings
 
 MAX_DIAG_CHARS: int = 12000
+
+
+def find_node_binary(search_root: Optional[Path] = None) -> Optional[str]:
+    """Recherche l'exécutable Node.js dans l'environnement Python, venv ou PATH."""
+    candidates: List[Path] = []
+    py_dir: Path = Path(sys.executable).resolve().parent
+    candidates.extend([py_dir / "node.exe", py_dir / "node"])
+    if search_root is not None:
+        for base in (search_root, search_root.parent, search_root.parent.parent):
+            for venv_name in (".venv", "venv"):
+                candidates.extend([
+                    base / venv_name / "Scripts" / "node.exe",
+                    base / venv_name / "bin" / "node",
+                ])
+    for cand in candidates:
+        if cand.is_file():
+            return str(cand)
+    return shutil.which("node.exe") or shutil.which("node")
 
 
 def truncate_diagnostic(text: str, max_chars: int = MAX_DIAG_CHARS) -> str:
@@ -22,8 +42,10 @@ def truncate_diagnostic(text: str, max_chars: int = MAX_DIAG_CHARS) -> str:
     return f"{text[:half]}\n... [{omitted} caractères tronqués] ...\n{text[-half:]}"
 
 
-def filter_suite_by_ids(suite: unittest.TestSuite, test_ids: List[str]) -> unittest.TestSuite:
-    """Filtre récursivement une TestSuite selon des identifiants ou noms de méthodes."""
+def filter_suite_by_ids(
+    suite: unittest.TestSuite, test_ids: List[str]
+) -> unittest.TestSuite:
+    """Filtre récursivement une TestSuite selon des identifiants ou noms."""
     if not test_ids:
         return suite
     targets = set(test_ids)
@@ -39,14 +61,41 @@ def filter_suite_by_ids(suite: unittest.TestSuite, test_ids: List[str]) -> unitt
             if full_id in targets or short_name in targets:
                 filtered.addTest(item)
     return filtered
-
-
 def _resolve_discover_top_dir(start_dir: str, top_level_dir: str) -> str:
-    """Retourne top_level_dir si start_dir est un package importable, sinon start_dir."""
+    """Retourne top_level_dir si start_dir est un package, sinon start_dir."""
     init_file: str = os.path.join(start_dir, "__init__.py")
     if os.path.isfile(init_file):
         return top_level_dir
     return start_dir
+
+
+def _format_suite_diagnostics(
+    suite_label: str,
+    total_run: int,
+    failed_count: int,
+    stream_output: str,
+    caught: List[warnings.WarningMessage],
+) -> str:
+    """Formate les sections d'échecs et d'avertissements d'une suite unittest."""
+    diag_parts: List[str] = []
+    if failed_count > 0:
+        diag_parts.append(
+            f"=== ÉCHECS {suite_label} ({failed_count}/{total_run}) ===\n"
+            f"{stream_output.strip()}"
+        )
+    if caught:
+        warn_lines = [
+            f"  - {w.category.__name__}: {w.message} "
+            f"({os.path.basename(w.filename)}:{w.lineno})"
+            for w in caught
+        ]
+        diag_parts.append(
+            f"=== WARNINGS {suite_label} ({len(caught)}) ===\n"
+            + "\n".join(warn_lines)
+        )
+    return "\n\n".join(diag_parts)
+
+
 def run_unittest_suite(
     start_dir: str,
     top_level_dir: str,
@@ -59,8 +108,9 @@ def run_unittest_suite(
     if top_level_dir not in sys.path:
         sys.path.insert(0, top_level_dir)
     effective_top: str = _resolve_discover_top_dir(start_dir, top_level_dir)
-    loader = unittest.TestLoader()
-    suite = loader.discover(start_dir=start_dir, pattern="test_*.py", top_level_dir=effective_top)
+    suite = unittest.TestLoader().discover(
+        start_dir=start_dir, pattern="test_*.py", top_level_dir=effective_top
+    )
     if test_filter:
         suite = filter_suite_by_ids(suite, test_filter)
     total_run: int = suite.countTestCases()
@@ -69,32 +119,40 @@ def run_unittest_suite(
     stream = io.StringIO()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        runner = unittest.TextTestRunner(stream=stream, verbosity=1)
-        result = runner.run(suite)
+        result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
     failed_count: int = len(result.failures) + len(result.errors)
-    diag_parts: List[str] = []
-    if failed_count > 0:
-        diag_parts.append(f"=== ÉCHECS {suite_label} ({failed_count}/{total_run}) ===\n{stream.getvalue().strip()}")
-    if caught:
-        warn_lines = [f"  - {w.category.__name__}: {w.message} ({os.path.basename(w.filename)}:{w.lineno})" for w in caught]
-        diag_parts.append(f"=== WARNINGS {suite_label} ({len(caught)}) ===\n" + "\n".join(warn_lines))
-    return total_run, failed_count, "\n\n".join(diag_parts)
+    diag: str = _format_suite_diagnostics(
+        suite_label, total_run, failed_count, stream.getvalue(), caught
+    )
+    return total_run, failed_count, diag
 
 
 def run_node_tests(
     tests_dir: str,
     suite_label: str,
     runner_fn: Callable = subprocess.run,
+    v8_cov_dir: Optional[str] = None,
 ) -> Tuple[int, int, str]:
-    """Exécute les fichiers *.test.js via node --test si présents dans tests_dir."""
+    """Exécute les fichiers *.test.js via node --test avec couverture V8."""
     if not os.path.isdir(tests_dir):
         return 0, 0, ""
     js_files: List[str] = sorted(
-        os.path.join(tests_dir, f) for f in os.listdir(tests_dir) if f.endswith(".test.js")
+        os.path.join(tests_dir, f)
+        for f in os.listdir(tests_dir)
+        if f.endswith(".test.js")
     )
     if not js_files:
         return 0, 0, ""
-    proc = runner_fn(["node", "--test", *js_files], capture_output=True, text=True, check=False)
+    node_bin: Optional[str] = find_node_binary(Path(tests_dir))
+    if not node_bin:
+        return 0, 0, ""
+    env = dict(os.environ)
+    if v8_cov_dir:
+        env["NODE_V8_COVERAGE"] = v8_cov_dir
+    proc = runner_fn(
+        [node_bin, "--test", *js_files],
+        capture_output=True, text=True, env=env, check=False,
+    )
     output: str = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
     if proc.returncode != 0:
         return len(js_files), 1, f"=== ÉCHECS {suite_label} ===\n{output}"

@@ -3,8 +3,10 @@
 """Chargement de la configuration [tool.tests-runner] depuis pyproject.toml."""
 
 import ast
+import json
 import os
 from pathlib import Path
+import re
 from typing import Any, Dict, List
 
 try:
@@ -13,13 +15,39 @@ except ModuleNotFoundError:  # pragma: no cover
     tomllib = None  # type: ignore[assignment]
 
 
+def _normalize_test_token(raw_item: str) -> str:
+    """Convertit 'method (pkg.Cls)' ou un identifiant brut en nom exploitable."""
+    clean: str = raw_item.strip()
+    match = re.match(r"^([^\s(]+)\s*\(([^)]+)\)", clean)
+    if match:
+        return f"{match.group(2).strip()}.{match.group(1).strip()}"
+    return clean
+
+
 def parse_failed_tests_arg(raw_arg: str) -> List[str]:
-    """Découpe une chaîne d'identifiants séparés par virgules ou espaces."""
-    if not raw_arg:
+    """Découpe les identifiants depuis CLI (JSON, |, virgule) ou l'environnement."""
+    source: str = (
+        raw_arg or os.environ.get("WATCH_CLIPBOARD_FAILED_TESTS", "")
+    ).strip()
+    if not source:
         return []
-    return [tok.strip() for tok in raw_arg.replace(",", " ").split() if tok.strip()]
-
-
+    if source.startswith("["):
+        try:
+            parsed = json.loads(source)
+            if isinstance(parsed, list):
+                return [
+                    tok
+                    for item in parsed
+                    if (tok := _normalize_test_token(str(item)))
+                ]
+        except json.JSONDecodeError:
+            pass
+    sep_norm: str = source.replace("|", " ").replace(",", " ")
+    return [
+        tok
+        for part in sep_norm.split()
+        if (tok := _normalize_test_token(part))
+    ]
 def _parse_simple_toml(text: str) -> Dict[str, Any]:
     """Parse minimaliste de [tool.tests-runner] pour Python < 3.11."""
     result: Dict[str, Any] = {}
@@ -48,6 +76,8 @@ def _parse_simple_toml(text: str) -> Dict[str, Any]:
             result[key] = val
         elif section == "tool.tests-runner.canonical_domains":
             result.setdefault("canonical_domains", {})[key] = val
+        elif section == "tool.tests-runner.url_replacements":
+            result.setdefault("url_replacements", {})[key] = val
     return result
 
 
@@ -61,6 +91,7 @@ def load_project_config(project_root: str) -> Dict[str, Any]:
             with open(pyproject_path, "rb") as f_in:
                 data = tomllib.load(f_in)
             return dict(data.get("tool", {}).get("tests-runner", {}))
-        return _parse_simple_toml(Path(pyproject_path).read_text(encoding="utf-8"))
+        raw_txt: str = Path(pyproject_path).read_text(encoding="utf-8")
+        return _parse_simple_toml(raw_txt)
     except Exception:
         return {}
