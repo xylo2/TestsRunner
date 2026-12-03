@@ -3,9 +3,13 @@
 """Découverte/création du .venv, dossiers sources, suites et presse-papier."""
 
 import os
+from pathlib import Path
 import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Tuple
+
+from tests_runner.config_loader import load_project_config
+from tests_runner.url_fixer import repair_project_urls
 
 
 def _find_existing_venv_python(project_root: str) -> Optional[str]:
@@ -25,6 +29,15 @@ def _install_venv_deps(venv_py: str, project_root: str, pyproject: str, req_txt:
     marker: str = os.path.join(os.path.dirname(os.path.dirname(venv_py)), ".deps_installed")
     if os.path.isfile(marker):
         return
+    cfg: Dict[str, Any] = load_project_config(project_root)
+    repair_project_urls(
+        Path(project_root),
+        extra_excluded_dirs=cfg.get("extra_excluded_dirs", []),
+        extra_artifacts=cfg.get("temp_artifacts", []),
+        extra_domains=cfg.get("canonical_domains", {}),
+        url_replacements=cfg.get("url_replacements", {}),
+        repo_name=str(cfg.get("repo_name", "")),
+    )
     print("[VENV] Installation des dépendances du projet...", flush=True)
     subprocess.run([venv_py, "-m", "pip", "install", "--upgrade", "pip"], check=True)
     if os.path.isfile(pyproject):
@@ -37,8 +50,6 @@ def _install_venv_deps(venv_py: str, project_root: str, pyproject: str, req_txt:
         subprocess.run([venv_py, "-m", "pip", "install", "--no-deps", "-e", runner_root], check=True)
     with open(marker, "w", encoding="utf-8") as f_m:
         f_m.write("ok\n")
-
-
 def resolve_venv_python(project_root: str) -> Optional[str]:
     """Crée le .venv si absent, installe les dépendances et retourne son Python."""
     curr_exe: str = os.path.normcase(os.path.abspath(sys.executable))
@@ -57,6 +68,8 @@ def resolve_venv_python(project_root: str) -> Optional[str]:
     if os.path.isfile(pyproject) or os.path.isfile(req_txt):
         _install_venv_deps(existing, project_root, pyproject, req_txt)
     return existing if os.path.normcase(os.path.abspath(existing)) != curr_exe else None
+
+
 def copy_to_clipboard(text: str) -> None:
     """Copie text dans le presse-papier système via tkinter."""
     try:

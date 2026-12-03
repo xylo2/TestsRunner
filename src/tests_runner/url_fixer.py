@@ -167,7 +167,7 @@ def repair_project_urls(
     """Parcourt l'arborescence et répare les URLs/SVG altérés dans les fichiers."""
     cleanup_temp_files(root_dir, extra_artifacts=extra_artifacts)
     excluded: Set[str] = EXCLUDED_DIRS | set(extra_excluded_dirs)
-    effective_repo: str = repo_name.strip() or root_dir.resolve().name
+    eff_repo: str = repo_name.strip() or root_dir.resolve().name
     results: Dict[str, int] = {}
     for curr_root, dirs, files in os.walk(root_dir):
         dirs[:] = sorted(d for d in dirs if d not in excluded)
@@ -180,12 +180,7 @@ def repair_project_urls(
                 original: str = fpath.read_text(encoding="utf-8")
             except UnicodeDecodeError:
                 continue
-            repaired, count = _repair_content(
-                original,
-                repo_name=effective_repo,
-                extra_domains=extra_domains,
-                url_replacements=url_replacements,
-            )
+            repaired, count = _repair_content(original, eff_repo, extra_domains, url_replacements)
             rel_key: str = fpath.relative_to(root_dir).as_posix()
             modified: int = 1 if (count > 0 and repaired != original) else 0
             results[rel_key] = modified

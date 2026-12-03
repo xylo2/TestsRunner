@@ -42,6 +42,8 @@ def truncate_diagnostic(text: str, max_chars: int = MAX_DIAG_CHARS) -> str:
     half: int = max_chars // 2
     omitted: int = len(text) - max_chars
     return f"{text[:half]}\n... [{omitted} caractères tronqués] ...\n{text[-half:]}"
+
+
 def filter_suite_by_ids(
     suite: unittest.TestSuite, test_ids: List[str]
 ) -> unittest.TestSuite:
@@ -61,12 +63,16 @@ def filter_suite_by_ids(
             if full_id in targets or short_name in targets:
                 filtered.addTest(item)
     return filtered
-
-
 def _resolve_discover_top_dir(start_dir: str, top_level_dir: str) -> str:
-    """Retourne top_level_dir si start_dir est un package, sinon start_dir."""
+    """Retourne le parent de tests/ si tests est un package, sinon start_dir."""
+    suite_root: str = os.path.dirname(os.path.abspath(start_dir))
+    for p_entry in (suite_root, top_level_dir):
+        if p_entry and p_entry not in sys.path:
+            sys.path.insert(0, p_entry)
     init_file: str = os.path.join(start_dir, "__init__.py")
     if os.path.isfile(init_file):
+        if os.path.normcase(suite_root) != os.path.normcase(os.path.abspath(top_level_dir)):
+            return suite_root
         return top_level_dir
     return start_dir
 
@@ -96,6 +102,8 @@ def _format_suite_diagnostics(
             + "\n".join(warn_lines)
         )
     return "\n\n".join(diag_parts)
+
+
 def run_unittest_suite(
     start_dir: str,
     top_level_dir: str,
@@ -105,8 +113,6 @@ def run_unittest_suite(
     """Découvre et exécute unittest.TestCase ainsi que les fonctions test_*."""
     if not os.path.isdir(start_dir):
         return 0, 0, ""
-    if top_level_dir not in sys.path:
-        sys.path.insert(0, top_level_dir)
     effective_top: str = _resolve_discover_top_dir(start_dir, top_level_dir)
     suite = unittest.TestLoader().discover(
         start_dir=start_dir, pattern="test_*.py", top_level_dir=effective_top
