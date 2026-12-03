@@ -21,7 +21,7 @@ def _find_existing_venv_python(project_root: str) -> Optional[str]:
 
 
 def _install_venv_deps(venv_py: str, project_root: str, pyproject: str, req_txt: str) -> None:
-    """Installe les dépendances du projet et tests_runner dans le .venv."""
+    """Installe les dépendances (y compris [dev]) et tests_runner dans le .venv."""
     marker: str = os.path.join(os.path.dirname(os.path.dirname(venv_py)), ".deps_installed")
     if os.path.isfile(marker):
         return
@@ -29,6 +29,7 @@ def _install_venv_deps(venv_py: str, project_root: str, pyproject: str, req_txt:
     subprocess.run([venv_py, "-m", "pip", "install", "--upgrade", "pip"], check=True)
     if os.path.isfile(pyproject):
         subprocess.run([venv_py, "-m", "pip", "install", "-e", project_root], check=True)
+        subprocess.run([venv_py, "-m", "pip", "install", "-e", f"{project_root}[dev]"], check=False)
     elif os.path.isfile(req_txt):
         subprocess.run([venv_py, "-m", "pip", "install", "-r", req_txt], check=True)
     runner_root: str = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
