@@ -20,14 +20,11 @@ def _find_existing_venv_python(project_root: str) -> Optional[str]:
     return None
 
 
-def _bootstrap_venv(project_root: str, pyproject: str, req_txt: str) -> Optional[str]:
-    """Crée .venv et installe les dépendances du projet et tests_runner."""
-    venv_dir: str = os.path.join(project_root, ".venv")
-    print(f"[VENV] Création de l'environnement virtuel {venv_dir}...", flush=True)
-    subprocess.run([sys.executable, "-m", "venv", venv_dir], check=True)
-    venv_py: Optional[str] = _find_existing_venv_python(project_root)
-    if venv_py is None:
-        return None
+def _install_venv_deps(venv_py: str, project_root: str, pyproject: str, req_txt: str) -> None:
+    """Installe les dépendances du projet et tests_runner dans le .venv."""
+    marker: str = os.path.join(os.path.dirname(os.path.dirname(venv_py)), ".deps_installed")
+    if os.path.isfile(marker):
+        return
     print("[VENV] Installation des dépendances du projet...", flush=True)
     subprocess.run([venv_py, "-m", "pip", "install", "--upgrade", "pip"], check=True)
     if os.path.isfile(pyproject):
@@ -37,20 +34,28 @@ def _bootstrap_venv(project_root: str, pyproject: str, req_txt: str) -> Optional
     runner_root: str = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     if os.path.isfile(os.path.join(runner_root, "pyproject.toml")):
         subprocess.run([venv_py, "-m", "pip", "install", "--no-deps", "-e", runner_root], check=True)
-    return venv_py
+    with open(marker, "w", encoding="utf-8") as f_m:
+        f_m.write("ok\n")
 
 
 def resolve_venv_python(project_root: str) -> Optional[str]:
-    """Crée le .venv si absent et retourne son exécutable Python."""
+    """Crée le .venv si absent, installe les dépendances et retourne son Python."""
     curr_exe: str = os.path.normcase(os.path.abspath(sys.executable))
-    existing: Optional[str] = _find_existing_venv_python(project_root)
-    if existing is not None:
-        return existing if os.path.normcase(os.path.abspath(existing)) != curr_exe else None
     pyproject: str = os.path.join(project_root, "pyproject.toml")
     req_txt: str = os.path.join(project_root, "requirements.txt")
-    if not os.path.isfile(pyproject) and not os.path.isfile(req_txt):
+    existing: Optional[str] = _find_existing_venv_python(project_root)
+    if existing is None:
+        if not os.path.isfile(pyproject) and not os.path.isfile(req_txt):
+            return None
+        venv_dir: str = os.path.join(project_root, ".venv")
+        print(f"[VENV] Création de l'environnement virtuel {venv_dir}...", flush=True)
+        subprocess.run([sys.executable, "-m", "venv", venv_dir], check=True)
+        existing = _find_existing_venv_python(project_root)
+    if existing is None:
         return None
-    return _bootstrap_venv(project_root, pyproject, req_txt)
+    if os.path.isfile(pyproject) or os.path.isfile(req_txt):
+        _install_venv_deps(existing, project_root, pyproject, req_txt)
+    return existing if os.path.normcase(os.path.abspath(existing)) != curr_exe else None
 def copy_to_clipboard(text: str) -> None:
     """Copie text dans le presse-papier système via tkinter."""
     try:

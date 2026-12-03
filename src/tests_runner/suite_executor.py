@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Exécution de suites unittest et Node.js avec capture d'avertissements."""
+"""Exécution de suites unittest, fonctions test_* et Node.js."""
 
 import io
 import os
@@ -11,6 +11,8 @@ import sys
 from typing import Callable, List, Optional, Tuple
 import unittest
 import warnings
+
+from tests_runner.function_test_adapter import discover_function_tests
 
 MAX_DIAG_CHARS: int = 12000
 
@@ -40,8 +42,6 @@ def truncate_diagnostic(text: str, max_chars: int = MAX_DIAG_CHARS) -> str:
     half: int = max_chars // 2
     omitted: int = len(text) - max_chars
     return f"{text[:half]}\n... [{omitted} caractères tronqués] ...\n{text[-half:]}"
-
-
 def filter_suite_by_ids(
     suite: unittest.TestSuite, test_ids: List[str]
 ) -> unittest.TestSuite:
@@ -61,6 +61,8 @@ def filter_suite_by_ids(
             if full_id in targets or short_name in targets:
                 filtered.addTest(item)
     return filtered
+
+
 def _resolve_discover_top_dir(start_dir: str, top_level_dir: str) -> str:
     """Retourne top_level_dir si start_dir est un package, sinon start_dir."""
     init_file: str = os.path.join(start_dir, "__init__.py")
@@ -94,15 +96,13 @@ def _format_suite_diagnostics(
             + "\n".join(warn_lines)
         )
     return "\n\n".join(diag_parts)
-
-
 def run_unittest_suite(
     start_dir: str,
     top_level_dir: str,
     suite_label: str,
     test_filter: Optional[List[str]] = None,
 ) -> Tuple[int, int, str]:
-    """Découvre et exécute une suite unittest en capturant erreurs et warnings."""
+    """Découvre et exécute unittest.TestCase ainsi que les fonctions test_*."""
     if not os.path.isdir(start_dir):
         return 0, 0, ""
     if top_level_dir not in sys.path:
@@ -111,6 +111,9 @@ def run_unittest_suite(
     suite = unittest.TestLoader().discover(
         start_dir=start_dir, pattern="test_*.py", top_level_dir=effective_top
     )
+    fn_suite = discover_function_tests(start_dir, effective_top)
+    if fn_suite.countTestCases() > 0:
+        suite.addTest(fn_suite)
     if test_filter:
         suite = filter_suite_by_ids(suite, test_filter)
     total_run: int = suite.countTestCases()
