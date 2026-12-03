@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Utilisateur_A
+"""
+Package public tests_runner : exécution de suites unittest et Node.js,
+mesure de couverture AST/trace et contrôles qualité pour dialogues IA.
+"""
+
+from tests_runner.code_rules import check_directory_rules
+from tests_runner.code_size_checker import check_directory_sizes
+from tests_runner.coverage_report import CoverageReporter, CoverageRow
+from tests_runner.runner import ClipboardTestRunner, parse_failed_tests_arg, run_cli
+from tests_runner.url_fixer import cleanup_temp_files, repair_project_urls
+
+__version__: str = "0.1.0"
+
+__all__ = [
+    "__version__",
+    "ClipboardTestRunner",
+    "CoverageReporter",
+    "CoverageRow",
+    "check_directory_rules",
+    "check_directory_sizes",
+    "cleanup_temp_files",
+    "parse_failed_tests_arg",
+    "repair_project_urls",
+    "run_cli",
+]

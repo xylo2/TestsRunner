@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tests-runner"
+version = "0.1.0"
+description = "Lanceur de tests unitaires, audit qualité IA et couverture"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "Utilisateur_A" }]
+dependencies = []
+
+[project.scripts]
+run-tests-clip = "tests_runner.runner:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

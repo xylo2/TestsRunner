@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Utilisateur_A
+"""Analyse de couverture par fichier Python via tokenize/AST et trace."""
+
+import ast
+from dataclasses import dataclass
+import io
+import os
+import tokenize
+import trace
+from typing import Dict, Iterable, List, Set, Tuple
+
+SKIP_DIRS: Set[str] = {
+    "tests", "__pycache__", ".venv", "venv", ".git",
+    ".watch_clipboard", ".native_host", "node_modules", "build", "dist",
+}
+
+
+@dataclass(frozen=True)
+class CoverageRow:
+    """Statistiques de couverture d'un fichier source Python."""
+
+    rel_path: str
+    executable: int
+    covered: int
+    missing: List[int]
+
+    @property
+    def rate(self) -> float:
+        """Pourcentage de lignes exécutables couvertes."""
+        if self.executable == 0:
+            return 100.0
+        return (self.covered / self.executable) * 100.0
+
+
+def _collect_docstring_lines(source: str) -> Set[int]:
+    """Identifie les numéros de lignes appartenant aux docstrings via AST."""
+    doc_lines: Set[int] = set()
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return doc_lines
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if not node.body:
+            continue
+        first = node.body[0]
+        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
+            end_ln: int = getattr(first, "end_lineno", first.lineno)
+            doc_lines.update(range(first.lineno, end_ln + 1))
+    return doc_lines
+
+
+def get_executable_lines(filepath: str) -> Set[int]:
+    """Retourne les numéros de lignes contenant des instructions Python exécutables."""
+    try:
+        with open(filepath, "r", encoding="utf-8", errors="replace") as f_in:
+            source: str = f_in.read()
+    except OSError:
+        return set()
+    doc_lines: Set[int] = _collect_docstring_lines(source)
+    exec_lines: Set[int] = set()
+    ignored_types = {
+        tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE,
+        tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER,
+    }
+    try:
+        tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+        for tok_type, _, start, _, _ in tokens:
+            if tok_type not in ignored_types and start[0] not in doc_lines:
+                exec_lines.add(start[0])
+    except tokenize.TokenError:
+        pass
+    return exec_lines
+
+
+class CoverageReporter:
+    """Calcule et formate le rapport de couverture des modules d'un répertoire."""
+
+    def __init__(self, scan_dirs: Iterable[str], base_dir: str, tracer: trace.Trace) -> None:
+        """Initialise le rapporteur avec les dossiers cibles, la racine et l'instance trace."""
+        self.scan_dirs: List[str] = [os.path.abspath(d) for d in scan_dirs if os.path.isdir(d)]
+        self.base_dir: str = os.path.abspath(base_dir)
+        self.tracer: trace.Trace = tracer
+
+    def collect_rows(self) -> List[CoverageRow]:
+        """Collecte les métriques de couverture pour chaque module Python des dossiers."""
+        counts: Dict[tuple, int] = self.tracer.results().counts
+        executed_by_file: Dict[str, Set[int]] = {}
+        for (filename, lineno), hit_count in counts.items():
+            if hit_count > 0:
+                norm_path: str = os.path.normcase(os.path.abspath(filename))
+                executed_by_file.setdefault(norm_path, set()).add(lineno)
+        rows: List[CoverageRow] = []
+        seen: Set[str] = set()
+        for root_dir in self.scan_dirs:
+            for curr_root, dirs, files in os.walk(root_dir):
+                dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+                for fname in sorted(files):
+                    if not fname.endswith(".py") or fname.startswith("test_") or fname == "__init__.py":
+                        continue
+                    full_path: str = os.path.join(curr_root, fname)
+                    norm_key: str = os.path.normcase(os.path.abspath(full_path))
+                    if norm_key in seen:
+                        continue
+                    seen.add(norm_key)
+                    exec_lines: Set[int] = get_executable_lines(full_path)
+                    hit_lines: Set[int] = executed_by_file.get(norm_key, set()) & exec_lines
+                    missing: List[int] = sorted(exec_lines - hit_lines)
+                    rel_path: str = os.path.relpath(full_path, self.base_dir).replace("\\", "/")
+                    rows.append(CoverageRow(rel_path, len(exec_lines), len(hit_lines), missing))
+        return rows
+
+    def compute_global_rate(self, rows: List[CoverageRow]) -> float:
+        """Calcule le taux global de couverture sur l'ensemble des lignes."""
+        tot_exec: int = sum(r.executable for r in rows)
+        tot_cov: int = sum(r.covered for r in rows)
+        return (tot_cov / tot_exec * 100.0) if tot_exec > 0 else 100.0
+
+    def format_report_with_rate(self) -> Tuple[str, float]:
+        """Génère le tableau récapitulatif texte et retourne le taux global."""
+        rows: List[CoverageRow] = self.collect_rows()
+        if not rows:
+            return "Aucun module source mesurable pour la couverture.", 100.0
+        lines: List[str] = [
+            "=== RAPPORT DE COUVERTURE ===",
+            f"{'Fichier':<45} {'Stmts':>6} {'Miss':>6} {'Couv.':>7}  Lignes manquantes",
+            "-" * 85,
+        ]
+        tot_exec: int = 0
+        tot_cov: int = 0
+        for row in rows:
+            tot_exec += row.executable
+            tot_cov += row.covered
+            miss_count: int = row.executable - row.covered
+            miss_preview: str = ", ".join(str(ln) for ln in row.missing[:10])
+            if len(row.missing) > 10:
+                miss_preview += f" (+{len(row.missing) - 10})"
+            lines.append(f"{row.rel_path:<45} {row.executable:>6} {miss_count:>6} {row.rate:>6.1f}%  {miss_preview}")
+        global_rate: float = self.compute_global_rate(rows)
+        lines.append("-" * 85)
+        lines.append(f"{'TOTAL':<45} {tot_exec:>6} {tot_exec - tot_cov:>6} {global_rate:>6.1f}%")
+        return "\n".join(lines), global_rate
+
+    def format_report(self) -> str:
+        """Génère le tableau récapitulatif texte de la couverture."""
+        report_text, _ = self.format_report_with_rate()
+        return report_text
