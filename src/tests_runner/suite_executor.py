@@ -1,71 +1,31 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Exécution hybride rapide (in-process) et isolée (GUI) des suites de tests."""
+"""Exécution hybride rapide et isolée (GUI) des suites de tests."""
 
 import ast
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import threading
+import time
 from typing import Callable, List, Optional, Tuple
-import unittest
-import warnings
 
+from tests_runner.suite_helpers import (
+    MAX_DIAG_CHARS,
+    _format_suite_diagnostics,
+    filter_suite_by_ids,
+    find_node_binary,
+    truncate_diagnostic,
+)
 from tests_runner.worker_script import WORKER_SCRIPT
 
-MAX_DIAG_CHARS: int = 12000
+STALL_TIMEOUT_SEC: float = 30.0
 _PRINT_LOCK = threading.Lock()
 
 
-def find_node_binary(search_root: Optional[Path] = None) -> Optional[str]:
-    """Recherche l'exécutable Node.js dans l'environnement Python, venv ou PATH."""
-    candidates: List[Path] = []
-    py_dir: Path = Path(sys.executable).resolve().parent
-    candidates.extend([py_dir / "node.exe", py_dir / "node"])
-    if search_root is not None:
-        for base in (search_root, search_root.parent, search_root.parent.parent):
-            for venv_name in (".venv", "venv"):
-                candidates.extend([
-                    base / venv_name / "Scripts" / "node.exe",
-                    base / venv_name / "bin" / "node",
-                ])
-    for cand in candidates:
-        if cand.is_file():
-            return str(cand)
-    return shutil.which("node.exe") or shutil.which("node")
-
-
-def truncate_diagnostic(text: str, max_chars: int = MAX_DIAG_CHARS) -> str:
-    """Tronque un diagnostic trop long en conservant le début et la fin."""
-    if len(text) <= max_chars:
-        return text
-    half: int = max_chars // 2
-    omitted: int = len(text) - max_chars
-    return f"{text[:half]}\n... [{omitted} caractères tronqués] ...\n{text[-half:]}"
-
-
-def filter_suite_by_ids(
-    suite: unittest.TestSuite, test_ids: List[str]
-) -> unittest.TestSuite:
-    """Filtre récursivement une TestSuite selon des identifiants ou noms."""
-    if not test_ids:
-        return suite
-    targets = set(test_ids)
-    filtered = unittest.TestSuite()
-    for item in suite:
-        if isinstance(item, unittest.TestSuite):
-            sub = filter_suite_by_ids(item, test_ids)
-            if sub.countTestCases() > 0:
-                filtered.addTest(sub)
-        else:
-            full_id: str = item.id()
-            if full_id in targets or full_id.rsplit(".", 1)[-1] in targets:
-                filtered.addTest(item)
-    return filtered
 def _resolve_discover_top_dir(start_dir: str, top_level_dir: str) -> str:
     """Retourne le parent de tests/ si tests est un package, sinon start_dir."""
     suite_root: str = os.path.dirname(os.path.abspath(start_dir))
@@ -74,33 +34,6 @@ def _resolve_discover_top_dir(start_dir: str, top_level_dir: str) -> str:
             return suite_root
         return top_level_dir
     return start_dir
-
-
-def _format_suite_diagnostics(
-    suite_label: str,
-    total_run: int,
-    failed_count: int,
-    stream_output: str,
-    caught: List[warnings.WarningMessage],
-) -> str:
-    """Formate les sections d'échecs et d'avertissements d'une suite unittest."""
-    diag_parts: List[str] = []
-    if failed_count > 0:
-        diag_parts.append(
-            f"=== ÉCHECS {suite_label} ({failed_count}/{total_run}) ===\n"
-            f"{stream_output.strip()}"
-        )
-    if caught:
-        warn_lines = [
-            f"  - {w.category.__name__}: {w.message} "
-            f"({os.path.basename(w.filename)}:{w.lineno})"
-            for w in caught
-        ]
-        diag_parts.append(
-            f"=== WARNINGS {suite_label} ({len(caught)}) ===\n"
-            + "\n".join(warn_lines)
-        )
-    return "\n\n".join(diag_parts)
 
 
 def _uses_gui_toolkit(filepath: str) -> bool:
@@ -116,37 +49,69 @@ def _uses_gui_toolkit(filepath: str) -> bool:
         if isinstance(node, ast.ImportFrom) and node.module and (node.module in gui_mods or node.module.startswith("tkinter")):
             return True
     return False
+def _watch_worker_stall(
+    proc: subprocess.Popen, state: dict, stop_evt: threading.Event
+) -> None:
+    """Interrompt le worker si un test reste figé au-delà de STALL_TIMEOUT_SEC."""
+    while not stop_evt.wait(1.0):
+        if time.monotonic() - float(state["last_ts"]) > STALL_TIMEOUT_SEC:
+            state["timed_out"] = True
+            proc.kill()
+            return
+
+
+def _drain_worker_stream(proc: subprocess.Popen, state: dict) -> Tuple[Optional[dict], List[str]]:
+    """Lit la sortie stdout d'un worker en fermant proprement le flux."""
+    payload: Optional[dict] = None
+    raw_lines: List[str] = []
+    if proc.stdout is None:
+        return payload, raw_lines
+    with proc.stdout:
+        for line in proc.stdout:
+            state["last_ts"] = time.monotonic()
+            clean: str = line.rstrip("\r\n")
+            if clean.startswith("__WORKER_JSON__:"):
+                payload = json.loads(clean.split(":", 1)[1])
+            elif clean.startswith("__PROGRESS__:"):
+                state["current"] = clean.split(":", 1)[1]
+                with _PRINT_LOCK:
+                    print(f"  -> {state['current']}", flush=True)
+            else:
+                raw_lines.append(clean)
+    return payload, raw_lines
 
 
 def _run_worker_batch(
     test_files: List[str], effective_top: str, project_root: str,
     label: str, filter_json: str, cov_data_file: str,
 ) -> Tuple[int, int, str]:
-    """Exécute un lot de fichiers et diffuse chaque test en direct."""
+    """Exécute un lot de fichiers et diffuse chaque test en direct avec timeout."""
     cmd: List[str] = [
-        sys.executable, "-c", WORKER_SCRIPT,
+        sys.executable, "-u", "-c", WORKER_SCRIPT,
         json.dumps(test_files), effective_top, project_root, label, filter_json, cov_data_file,
     ]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    payload, raw_lines = None, []
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        clean = line.rstrip("\r\n")
-        if clean.startswith("__WORKER_JSON__:"):
-            payload = json.loads(clean.split(":", 1)[1])
-        elif clean.startswith("__PROGRESS__:"):
-            with _PRINT_LOCK:
-                print(f"  -> {clean.split(':', 1)[1]}", flush=True)
-        else:
-            raw_lines.append(clean)
-    proc.wait()
+    state: dict = {"last_ts": time.monotonic(), "current": label, "timed_out": False}
+    stop_evt = threading.Event()
+    threading.Thread(target=_watch_worker_stall, args=(proc, state, stop_evt), daemon=True).start()
+    try:
+        payload, raw_lines = _drain_worker_stream(proc, state)
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        state["timed_out"] = True
+    finally:
+        stop_evt.set()
+    if state["timed_out"]:
+        return 1, 1, f"=== TIMEOUT {label} (> {STALL_TIMEOUT_SEC:.0f}s sur {state['current']}) ==="
     if payload is not None:
         return int(payload["total"]), int(payload["failed"]), str(payload["diag"])
     if proc.returncode != 0:
         return 1, 1, f"=== CRASH {label} (rc={proc.returncode}) ===\n" + "\n".join(raw_lines)
     return 0, 0, ""
 def _build_test_batches(start_dir: str, suite_label: str) -> List[Tuple[str, List[str]]]:
-    """Regroupe les tests purs en 1 lot et les tests GUI par paquets de 6."""
+    """Sépare les tests purs en 1 lot et regroupe tous les tests GUI en 1 seul worker."""
     all_files: List[str] = sorted(
         os.path.join(start_dir, fn)
         for fn in os.listdir(start_dir)
@@ -157,9 +122,8 @@ def _build_test_batches(start_dir: str, suite_label: str) -> List[Tuple[str, Lis
     batches: List[Tuple[str, List[str]]] = []
     if core_files:
         batches.append((f"{suite_label}/core ({len(core_files)} fichiers)", core_files))
-    for i in range(0, len(gui_files), 6):
-        chunk = gui_files[i : i + 6]
-        batches.append((f"{suite_label}/gui_{i // 6 + 1} ({len(chunk)} fichiers)", chunk))
+    if gui_files:
+        batches.append((f"{suite_label}/gui ({len(gui_files)} fichiers)", gui_files))
     return batches
 
 
@@ -170,7 +134,7 @@ def run_unittest_suite(
     test_filter: Optional[List[str]] = None,
     cov_data_file: Optional[str] = None,
 ) -> Tuple[int, int, str]:
-    """Exécute les lots de tests en parallèle (max 3 workers pour 4 cœurs)."""
+    """Exécute les lots core et gui en parallèle (2 workers max)."""
     if not os.path.isdir(start_dir):
         return 0, 0, ""
     batches = _build_test_batches(start_dir, suite_label)
@@ -179,7 +143,7 @@ def run_unittest_suite(
     effective_top: str = _resolve_discover_top_dir(start_dir, top_level_dir)
     total_run, failed_count, diag_blocks = 0, 0, []
     filter_json: str = json.dumps(test_filter or [])
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         futs = {
             pool.submit(_run_worker_batch, files, effective_top, top_level_dir, lbl, filter_json, cov_data_file or ""): lbl
             for lbl, files in batches
@@ -225,3 +189,14 @@ def run_node_tests(
     if proc.returncode != 0:
         return len(js_files), 1, f"=== ÉCHECS {suite_label} ===\n{output}"
     return len(js_files), 0, ""
+
+
+__all__ = [
+    "MAX_DIAG_CHARS",
+    "_format_suite_diagnostics",
+    "filter_suite_by_ids",
+    "find_node_binary",
+    "run_node_tests",
+    "run_unittest_suite",
+    "truncate_diagnostic",
+]

@@ -22,14 +22,20 @@ for p in (os.path.join(proj_root, "src"), proj_root):
     if p and os.path.isdir(p) and p not in sys.path:
         sys.path.insert(0, p)
 loader, suite = unittest.TestLoader(), unittest.TestSuite()
-for tf in json.loads(files_json):
-    t_dir = os.path.dirname(os.path.abspath(tf))
+target_files = [os.path.abspath(tf) for tf in json.loads(files_json)]
+seen_dirs = set()
+for tf in target_files:
+    t_dir = os.path.dirname(tf)
     if t_dir not in sys.path:
         sys.path.insert(0, t_dir)
     suite.addTests(loader.discover(start_dir=t_dir, pattern=os.path.basename(tf), top_level_dir=eff_top))
-    for item in discover_function_tests(t_dir, eff_top):
-        if tf in getattr(item, "_testFunc", lambda: None).__code__.co_filename:
-            suite.addTest(item)
+    if t_dir not in seen_dirs:
+        seen_dirs.add(t_dir)
+        target_set = set(target_files)
+        for item in discover_function_tests(t_dir, eff_top):
+            fn_code = getattr(item, "_testFunc", lambda: None).__code__
+            if os.path.abspath(fn_code.co_filename) in target_set:
+                suite.addTest(item)
 targets = json.loads(filter_json)
 if targets:
     suite = filter_suite_by_ids(suite, targets)
