@@ -72,7 +72,7 @@ def _repair_svg_and_schemes(text: str) -> Tuple[str, int]:
         text, n_miss = miss_re.subn(rf"{proto}://\1", text)
         total_fixes += n_miss
         slash_re = re.compile(
-            rf"\b{proto}:/(?:={{0}}|/+)(?!/\s)([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)"
+            rf"\b{proto}:/(?:={{0}}|[:/]+)(?!/\s)([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)"
         )
         text, n_slash = slash_re.subn(rf"{proto}://\1", text)
         total_fixes += n_slash
