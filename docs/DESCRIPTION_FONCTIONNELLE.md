@@ -12,8 +12,8 @@ deux familles de régressions apparaissent fréquemment :
    de licence ou des docstrings.
 
 **TestsRunner** centralise ces garde-fous dans un package unique fonctionnant
-**sans configuration par défaut** (auto-détection `.venv`, `src/`, suites mono
-ou multi-projets et liens GitHub du dépôt).
+**sans configuration par défaut** (auto-détection `.venv` local ou parent,
+`src/`, suites mono ou multi-projets et liens GitHub du dépôt).
 
 ---
 
@@ -52,19 +52,19 @@ ou la racine du projet) en excluant les dossiers de tests :
   * *Avertissement* si une fonction dépasse `warn_function_lines` (35).
   * *Erreur bloquante* si une fonction dépasse `max_function_lines` (50).
 
-### 2.3. Découverte et exécution des tests (`env_discovery` & `suite_executor`)
+### 2.3. Découverte et exécution parallèle des tests (`env_discovery` & `suite_executor`)
 * **Bascule d'environnement** : relance automatiquement via l'exécutable
-  `.venv` / `venv` du projet s'il n'est pas déjà actif, et localise `node`
-  dans `.venv` ou le `PATH`.
-* **Découverte automatique des suites** : exécute `tests/` à la racine en
-  mode mono-projet, ou découvre automatiquement tous les sous-dépôts
-  `<dossier>/tests/` (ou `[tool.tests-runner] suites`) en mode multi-suites.
+  `.venv` / `venv` du projet (ou de son répertoire parent) s'il n'est pas
+  déjà actif, et localise `node` dans `.venv` ou le `PATH`.
+* **Exécution isolée `core` / `gui`** : sépare les tests purs et les tests
+  Tkinter en deux workers parallèles avec diffusion en direct et protection
+  anti-blocage (`STALL_TIMEOUT_SEC`).
 * **Relance sélective** : lorsque `--failed-tests` (JSON, `|`, virgule ou
   `WATCH_CLIPBOARD_FAILED_TESTS`) est fourni, filtre récursivement l'arbre
   `unittest.TestSuite` sur les identifiants demandés.
 
-### 2.4. Mesure de couverture (`coverage_report`) & restitution (`runner`)
-* Supervise l'exécution via `trace.Trace(count=1, trace=0)` lorsque
-  `--coverage-file` est fourni, calcule les lignes exécutables via `ast` +
-  `tokenize`, vérifie `--min-coverage` et copie les échecs (tronqués à
-  12 000 caractères) dans le presse-papier (sauf `--no-clipboard`).
+### 2.4. Mesure de couverture (`coverage_report` & `coverage_combiner`)
+* Chaque worker isolé enregistre sa propre base `.coverage.<pid>.<uuid>`
+  ciblant explicitement `source_dirs` (`config_file=False`), puis
+  `ClipboardTestRunner` fusionne l'ensemble via `cov.combine(strict=False)`
+  avant de calculer le taux global et de vérifier `--min-coverage`.

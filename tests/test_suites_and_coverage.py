@@ -76,7 +76,7 @@ class TestSuitesAndCoverage(unittest.TestCase):
                 )
             out_txt: str = captured.getvalue()
             self.assertEqual((total, failed, diag), (2, 0, ""))
-            self.assertIn("[1/1] Demo/core (1 fichiers)", out_txt)
+            self.assertIn("Demo/core (1 fichiers)", out_txt)
 
     def test_run_node_tests_mocked(self) -> None:
         """Vérifie l'exécution JS simulée en succès et en échec."""
@@ -101,7 +101,48 @@ class TestSuitesAndCoverage(unittest.TestCase):
                 cnt, fail, diag = run_node_tests(tmp, "JS", runner_fn=ko_runner)
                 self.assertEqual((cnt, fail), (1, 1))
                 self.assertIn("ÉCHECS JS", diag)
-
+    def test_parallel_core_and_gui_batches_combine_coverage(self) -> None:
+        """Vérifie la fusion de couverture entre workers parallèles core et gui."""
+        with tempfile.TemporaryDirectory() as tmp:
+            src_dir = Path(tmp, "src")
+            tests_dir = Path(tmp, "tests")
+            src_dir.mkdir(parents=True)
+            tests_dir.mkdir(parents=True)
+            (src_dir / "dual.py").write_text(
+                '# SPDX-License-Identifier: GPL-3.0-or-later\n'
+                '"""Module dual core/gui."""\n\n'
+                'def part_core() -> int:\n'
+                '    """Branche core."""\n'
+                '    return 1\n\n'
+                'def part_gui() -> int:\n'
+                '    """Branche gui."""\n'
+                '    return 2\n',
+                encoding="utf-8",
+            )
+            (tests_dir / "test_c.py").write_text(
+                'import unittest\nfrom dual import part_core\n'
+                'class TC(unittest.TestCase):\n'
+                '    def test_c(self): self.assertEqual(part_core(), 1)\n',
+                encoding="utf-8",
+            )
+            (tests_dir / "test_g.py").write_text(
+                'import sys, types, unittest\n'
+                'sys.modules.setdefault("tkinter", types.ModuleType("tkinter"))\n'
+                'import tkinter  # noqa: F401\n'
+                'from dual import part_gui\n'
+                'class TG(unittest.TestCase):\n'
+                '    def test_g(self): self.assertEqual(part_gui(), 2)\n',
+                encoding="utf-8",
+            )
+            cov_path: str = os.path.join(tmp, "cov.txt")
+            runner = ClipboardTestRunner(
+                project_root=tmp,
+                use_clipboard=False,
+                coverage_file=cov_path,
+                min_coverage=100.0,
+            )
+            self.assertEqual(runner.run(), 0)
+            self.assertIn("100.0%", Path(cov_path).read_text(encoding="utf-8"))
     def test_unittest_warnings_and_failure_clipboard(self) -> None:
         """Vérifie warnings, multi-suites et copie presse-papier."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -148,7 +189,6 @@ class TestSuitesAndCoverage(unittest.TestCase):
             lead_clip: str = next(iter(copied))
             self.assertIn("WARNINGS pkg_a", lead_clip)
             self.assertIn("Couverture insuffisante", lead_clip)
-
     def test_coverage_reporter_and_cli_success(self) -> None:
         """Vérifie CoverageReporter et un cycle CLI complet réussi."""
         row_empty = CoverageRow("empty.py", 0, 0, [])
