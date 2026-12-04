@@ -109,9 +109,9 @@ class CoverageReporter:
     ) -> None:
         """Initialise le rapporteur avec dossiers cibles, racine et coverage/trace."""
         self.scan_dirs: List[str] = [
-            os.path.abspath(d) for d in scan_dirs if os.path.isdir(d)
+            os.path.realpath(d) for d in scan_dirs if os.path.isdir(d)
         ]
-        self.base_dir: str = os.path.abspath(base_dir)
+        self.base_dir: str = os.path.realpath(base_dir)
         self.tracer: Optional[Any] = tracer
         self.cov_data: Optional[Any] = cov_data
 
@@ -122,14 +122,14 @@ class CoverageReporter:
             for fname in self.cov_data.measured_files():
                 lines = self.cov_data.lines(fname) or []
                 if lines:
-                    norm_p: str = os.path.normcase(os.path.abspath(fname))
+                    norm_p: str = os.path.normcase(os.path.realpath(fname))
                     executed_by_file.setdefault(norm_p, set()).update(lines)
             return executed_by_file
         if self.tracer is None:
             return executed_by_file
         for (filename, lineno), hit_count in self.tracer.results().counts.items():
             if hit_count > 0:
-                norm_path: str = os.path.normcase(os.path.abspath(filename))
+                norm_path: str = os.path.normcase(os.path.realpath(filename))
                 executed_by_file.setdefault(norm_path, set()).add(lineno)
         return executed_by_file
 
@@ -147,7 +147,7 @@ class CoverageReporter:
                     if not fname.endswith(".py") or fname.startswith("test_") or fname == "__init__.py":
                         continue
                     full_path: str = os.path.join(curr_root, fname)
-                    norm_key: str = os.path.normcase(os.path.abspath(full_path))
+                    norm_key: str = os.path.normcase(os.path.realpath(full_path))
                     if norm_key in seen:
                         continue
                     seen.add(norm_key)
@@ -156,7 +156,6 @@ class CoverageReporter:
                     rel_path: str = os.path.relpath(full_path, self.base_dir).replace("\\", "/")
                     rows.append(CoverageRow(rel_path, len(exec_lines), len(hit_lines), sorted(exec_lines - hit_lines)))
         return rows
-
     def compute_global_rate(self, rows: List[CoverageRow]) -> float:
         """Calcule le taux global de couverture sur l'ensemble des lignes."""
         tot_exec: int = sum(r.executable for r in rows)

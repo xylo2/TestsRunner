@@ -104,7 +104,7 @@ class ClipboardTestRunner:
         """Exécute les suites isolées sous coverage.py parallèle puis fusionne les données."""
         import coverage  # type: ignore[import-not-found]
         scan_dirs: List[str] = resolve_scan_dirs(self.project_root, self.config)
-        sources: List[str] = scan_dirs or [self.project_root]
+        sources: List[str] = [os.path.realpath(d) for d in (scan_dirs or [self.project_root])]
         with tempfile.TemporaryDirectory(prefix="tests_runner_cov_") as cov_dir:
             cov_base: str = os.path.join(cov_dir, ".coverage")
             v8_dir: str = os.path.join(cov_dir, "v8")
@@ -113,7 +113,7 @@ class ClipboardTestRunner:
                 v8_dir, cov_data_file=cov_base, cov_sources=sources
             )
             cov = coverage.Coverage(source=sources, data_file=cov_base, config_file=False)
-            cov.combine(strict=False)
+            cov.combine(data_paths=[cov_dir], strict=False)
             global_rate: float = build_combined_coverage_report(scan_dirs, self.project_root, None, v8_dir, str(self.coverage_file), cov_data=cov.get_data())
         if self.min_coverage is not None and not self.failed_tests and global_rate < self.min_coverage:
             audit_errors.append(f"Couverture insuffisante : {global_rate:.1f}% < {self.min_coverage:.1f}%")
