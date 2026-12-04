@@ -112,7 +112,7 @@ class ClipboardTestRunner:
             total_tests, total_failed, blocks = self._execute_suites(
                 v8_dir, cov_data_file=cov_base, cov_sources=sources
             )
-            cov = coverage.Coverage(source=sources, data_file=cov_base, config_file=False)
+            cov = coverage.Coverage(data_file=cov_base, config_file=False)
             cov.combine(data_paths=[cov_dir], strict=False)
             global_rate: float = build_combined_coverage_report(scan_dirs, self.project_root, None, v8_dir, str(self.coverage_file), cov_data=cov.get_data())
         if self.min_coverage is not None and not self.failed_tests and global_rate < self.min_coverage:
