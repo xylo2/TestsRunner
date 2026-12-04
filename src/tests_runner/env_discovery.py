@@ -14,13 +14,15 @@ from tests_runner.url_fixer import repair_project_urls
 
 def _find_existing_venv_python(project_root: str) -> Optional[str]:
     """Retourne le chemin vers l'exécutable Python d'un .venv/venv existant."""
-    for venv_name in (".venv", "venv"):
-        if os.name == "nt":
-            cand: str = os.path.join(project_root, venv_name, "Scripts", "python.exe")
-        else:
-            cand = os.path.join(project_root, venv_name, "bin", "python")
-        if os.path.isfile(cand):
-            return cand
+    parent_root: str = os.path.dirname(os.path.abspath(project_root))
+    for base in (project_root, parent_root):
+        for venv_name in (".venv", "venv"):
+            if os.name == "nt":
+                cand: str = os.path.join(base, venv_name, "Scripts", "python.exe")
+            else:
+                cand = os.path.join(base, venv_name, "bin", "python")
+            if os.path.isfile(cand):
+                return cand
     return None
 
 

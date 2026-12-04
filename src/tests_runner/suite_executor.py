@@ -83,12 +83,13 @@ def _drain_worker_stream(proc: subprocess.Popen, state: dict) -> Tuple[Optional[
 
 def _run_worker_batch(
     test_files: List[str], effective_top: str, project_root: str,
-    label: str, filter_json: str, cov_data_file: str,
+    label: str, filter_json: str, cov_data_file: str, sources_json: str,
 ) -> Tuple[int, int, str]:
     """Exécute un lot de fichiers et diffuse chaque test en direct avec timeout."""
     cmd: List[str] = [
         sys.executable, "-u", "-c", WORKER_SCRIPT,
-        json.dumps(test_files), effective_top, project_root, label, filter_json, cov_data_file,
+        json.dumps(test_files), effective_top, project_root, label,
+        filter_json, cov_data_file, sources_json,
     ]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     state: dict = {"last_ts": time.monotonic(), "current": label, "timed_out": False}
@@ -133,6 +134,7 @@ def run_unittest_suite(
     suite_label: str,
     test_filter: Optional[List[str]] = None,
     cov_data_file: Optional[str] = None,
+    cov_sources: Optional[List[str]] = None,
 ) -> Tuple[int, int, str]:
     """Exécute les lots core et gui en parallèle (2 workers max)."""
     if not os.path.isdir(start_dir):
@@ -143,9 +145,13 @@ def run_unittest_suite(
     effective_top: str = _resolve_discover_top_dir(start_dir, top_level_dir)
     total_run, failed_count, diag_blocks = 0, 0, []
     filter_json: str = json.dumps(test_filter or [])
+    sources_json: str = json.dumps(cov_sources or [])
     with ThreadPoolExecutor(max_workers=2) as pool:
         futs = {
-            pool.submit(_run_worker_batch, files, effective_top, top_level_dir, lbl, filter_json, cov_data_file or ""): lbl
+            pool.submit(
+                _run_worker_batch, files, effective_top, top_level_dir,
+                lbl, filter_json, cov_data_file or "", sources_json,
+            ): lbl
             for lbl, files in batches
         }
         for done_idx, fut in enumerate(as_completed(futs), start=1):
