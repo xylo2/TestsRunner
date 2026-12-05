@@ -79,10 +79,11 @@ class ClipboardTestRunner:
         """Exécute toutes les suites Python (isolées) et Node.js découvertes."""
         total_tests, total_failed, blocks = 0, 0, []
         fail_warn: bool = bool(self.config.get("fail_on_warnings", False))
+        active_filter: Optional[List[str]] = self.failed_tests or None
         for label, tests_dir, top_dir in discover_project_suites(self.project_root, self.config):
             run_cnt, fail_cnt, diag = run_unittest_suite(
                 tests_dir, top_dir, label,
-                test_filter=self.failed_tests or None,
+                test_filter=active_filter,
                 cov_data_file=cov_data_file,
                 cov_sources=cov_sources,
             )
@@ -92,12 +93,15 @@ class ClipboardTestRunner:
                 blocks.append(diag)
                 if fail_warn and fail_cnt == 0 and "=== WARNINGS " in diag:
                     total_failed += 1
-            if not self.failed_tests:
-                js_cnt, js_fail, js_diag = run_node_tests(tests_dir, f"{label} (JS)", v8_cov_dir=v8_cov_dir)
-                total_tests += js_cnt
-                total_failed += js_fail
-                if js_diag:
-                    blocks.append(js_diag)
+            js_cnt, js_fail, js_diag = run_node_tests(
+                tests_dir, f"{label} (JS)",
+                v8_cov_dir=v8_cov_dir,
+                test_filter=active_filter,
+            )
+            total_tests += js_cnt
+            total_failed += js_fail
+            if js_diag:
+                blocks.append(js_diag)
         return total_tests, total_failed, blocks
 
     def _run_with_coverage(self, audit_errors: List[str]) -> Tuple[int, int, List[str]]:

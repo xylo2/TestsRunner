@@ -41,7 +41,7 @@ class TestSuitesAndCoverage(unittest.TestCase):
         self.assertTrue(truncated.endswith("B" * 20))
 
     def test_filter_suite_by_ids(self) -> None:
-        """Vérifie le filtrage récursif par identifiant ou nom court."""
+        """Vérifie le filtrage récursif par identifiant, suffixe qualifié ou _FailedTest."""
         class SampleCase(unittest.TestCase):
             """Cas de test factice."""
 
@@ -57,6 +57,11 @@ class TestSuitesAndCoverage(unittest.TestCase):
         self.assertEqual(filter_suite_by_ids(suite, []).countTestCases(), 2)
         filtered = filter_suite_by_ids(suite, ["test_two"])
         self.assertEqual(filtered.countTestCases(), 1)
+        prefixed_id: str = f"watch_clipboard.{SampleCase('test_one').id()}"
+        self.assertEqual(filter_suite_by_ids(suite, [prefixed_id]).countTestCases(), 1)
+        mod_prefix: str = SampleCase("test_one").id().rsplit(".", 2)[0]
+        failed_loader_id: str = f"unittest.loader._FailedTest.{mod_prefix}"
+        self.assertEqual(filter_suite_by_ids(suite, [failed_loader_id]).countTestCases(), 2)
     def test_live_progress_output_on_stdout(self) -> None:
         """Vérifie l'émission en direct [i/N] sur stdout pendant run_unittest_suite."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -79,13 +84,15 @@ class TestSuitesAndCoverage(unittest.TestCase):
             self.assertIn("Demo/core (1 fichiers)", out_txt)
 
     def test_run_node_tests_mocked(self) -> None:
-        """Vérifie l'exécution JS simulée en succès et en échec."""
+        """Vérifie l'exécution JS simulée en succès, en échec et avec filtre."""
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(run_node_tests(tmp, "JS"), (0, 0, ""))
-            Path(tmp, "sample.test.js").write_text("// js", encoding="utf-8")
+            Path(tmp, "sample.test.js").write_text('test("mon test js", () => {});\n', encoding="utf-8")
+            seen_cmds: List[List[str]] = []
 
             def ok_runner(cmd, **kwargs):
                 """Simule un succès node --test."""
+                seen_cmds.append(list(cmd))
                 return subprocess.CompletedProcess(cmd, 0, "ok", "")
 
             def ko_runner(cmd, **kwargs):
@@ -98,6 +105,11 @@ class TestSuitesAndCoverage(unittest.TestCase):
             ):
                 res_ok = run_node_tests(tmp, "JS", runner_fn=ok_runner)
                 self.assertEqual(res_ok, (1, 0, ""))
+                res_skip = run_node_tests(tmp, "JS", runner_fn=ok_runner, test_filter=["autre_test"])
+                self.assertEqual(res_skip, (0, 0, ""))
+                res_filt = run_node_tests(tmp, "JS", runner_fn=ok_runner, test_filter=["mon test js"])
+                self.assertEqual(res_filt, (1, 0, ""))
+                self.assertIn("--test-name-pattern", seen_cmds[-1])
                 cnt, fail, diag = run_node_tests(tmp, "JS", runner_fn=ko_runner)
                 self.assertEqual((cnt, fail), (1, 1))
                 self.assertIn("ÉCHECS JS", diag)
@@ -189,6 +201,7 @@ class TestSuitesAndCoverage(unittest.TestCase):
             lead_clip: str = next(iter(copied))
             self.assertIn("WARNINGS pkg_a", lead_clip)
             self.assertIn("Couverture insuffisante", lead_clip)
+
     def test_coverage_reporter_and_cli_success(self) -> None:
         """Vérifie CoverageReporter et un cycle CLI complet réussi."""
         row_empty = CoverageRow("empty.py", 0, 0, [])

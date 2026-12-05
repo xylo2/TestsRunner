@@ -165,32 +165,56 @@ def run_unittest_suite(
     return total_run, failed_count, "\n\n".join(diag_blocks)
 
 
+def _select_matching_js_files(js_files: List[str], test_filter: List[str]) -> List[str]:
+    """Filtre les fichiers *.test.js contenant au moins un nom de test cible."""
+    matched: List[str] = []
+    for jf in js_files:
+        try:
+            content: str = Path(jf).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if any(tok in content for tok in test_filter):
+            matched.append(jf)
+    return matched
+
+
+def _build_node_test_cmd(
+    node_bin: str, js_files: List[str], test_filter: Optional[List[str]]
+) -> List[str]:
+    """Construit la commande node --test avec filtre éventuel sur les noms de tests."""
+    cmd: List[str] = [node_bin, "--test"]
+    if test_filter:
+        import re as _re
+        pattern: str = "|".join(_re.escape(t) for t in test_filter if t)
+        if pattern:
+            cmd.extend(["--test-name-pattern", pattern])
+    cmd.extend(js_files)
+    return cmd
+
+
 def run_node_tests(
     tests_dir: str,
     suite_label: str,
     runner_fn: Callable = subprocess.run,
     v8_cov_dir: Optional[str] = None,
+    test_filter: Optional[List[str]] = None,
 ) -> Tuple[int, int, str]:
-    """Exécute les fichiers *.test.js via node --test avec couverture V8."""
+    """Exécute les fichiers *.test.js via node --test avec filtrage et couverture V8."""
     if not os.path.isdir(tests_dir):
         return 0, 0, ""
     js_files: List[str] = sorted(
-        os.path.join(tests_dir, f)
-        for f in os.listdir(tests_dir)
-        if f.endswith(".test.js")
+        os.path.join(tests_dir, f) for f in os.listdir(tests_dir) if f.endswith(".test.js")
     )
-    if not js_files:
-        return 0, 0, ""
-    node_bin: Optional[str] = find_node_binary(Path(tests_dir))
+    if test_filter:
+        js_files = _select_matching_js_files(js_files, test_filter)
+    node_bin: Optional[str] = find_node_binary(Path(tests_dir)) if js_files else None
     if not node_bin:
         return 0, 0, ""
     env = dict(os.environ)
     if v8_cov_dir:
         env["NODE_V8_COVERAGE"] = v8_cov_dir
-    proc = runner_fn(
-        [node_bin, "--test", *js_files],
-        capture_output=True, text=True, env=env, check=False,
-    )
+    cmd: List[str] = _build_node_test_cmd(node_bin, js_files, test_filter)
+    proc = runner_fn(cmd, capture_output=True, text=True, env=env, check=False)
     output: str = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
     if proc.returncode != 0:
         return len(js_files), 1, f"=== ÉCHECS {suite_label} ===\n{output}"

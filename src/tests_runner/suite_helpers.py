@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
-from typing import List, Optional
+from typing import List, Optional, Set
 import unittest
 import warnings
 
@@ -40,23 +40,39 @@ def truncate_diagnostic(text: str, max_chars: int = MAX_DIAG_CHARS) -> str:
     return f"{text[:half]}\n... [{omitted} caractères tronqués] ...\n{text[-half:]}"
 
 
+def _matches_target_id(full_id: str, targets: Set[str]) -> bool:
+    """Vérifie si full_id correspond exactement ou par suffixe qualifié à targets."""
+    short_name: str = full_id.rsplit(".", 1)[-1]
+    if full_id in targets or short_name in targets:
+        return True
+    for target in targets:
+        clean_t: str = target.strip()
+        if not clean_t:
+            continue
+        if clean_t.startswith("unittest.loader._FailedTest."):
+            mod_suffix: str = clean_t.removeprefix("unittest.loader._FailedTest.")
+            if full_id == mod_suffix or full_id.startswith(f"{mod_suffix}."):
+                return True
+        if full_id.endswith(f".{clean_t}") or clean_t.endswith(f".{full_id}"):
+            return True
+    return False
+
+
 def filter_suite_by_ids(
     suite: unittest.TestSuite, test_ids: List[str]
 ) -> unittest.TestSuite:
     """Filtre récursivement une TestSuite selon des identifiants ou noms."""
     if not test_ids:
         return suite
-    targets = set(test_ids)
+    targets: Set[str] = set(test_ids)
     filtered = unittest.TestSuite()
     for item in suite:
         if isinstance(item, unittest.TestSuite):
             sub = filter_suite_by_ids(item, test_ids)
             if sub.countTestCases() > 0:
                 filtered.addTest(sub)
-        else:
-            full_id: str = item.id()
-            if full_id in targets or full_id.rsplit(".", 1)[-1] in targets:
-                filtered.addTest(item)
+        elif _matches_target_id(item.id(), targets):
+            filtered.addTest(item)
     return filtered
 
 
