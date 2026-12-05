@@ -166,14 +166,23 @@ def run_unittest_suite(
 
 
 def _select_matching_js_files(js_files: List[str], test_filter: List[str]) -> List[str]:
-    """Filtre les fichiers *.test.js contenant au moins un nom de test cible."""
+    """Filtre les fichiers *.test.js par nom de fichier ou contenu correspondant."""
     matched: List[str] = []
     for jf in js_files:
+        base_low: str = os.path.basename(jf).lower()
+        norm_jf: str = jf.replace("\\", "/").lower()
+        if any(
+            tok.lower().endswith(".test.js")
+            and (norm_jf.endswith(tok.replace("\\", "/").lower()) or base_low == os.path.basename(tok).lower())
+            for tok in test_filter
+        ):
+            matched.append(jf)
+            continue
         try:
             content: str = Path(jf).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if any(tok in content for tok in test_filter):
+        if any(tok in content for tok in test_filter if not tok.lower().endswith(".test.js")):
             matched.append(jf)
     return matched
 
@@ -185,7 +194,10 @@ def _build_node_test_cmd(
     cmd: List[str] = [node_bin, "--test"]
     if test_filter:
         import re as _re
-        pattern: str = "|".join(_re.escape(t) for t in test_filter if t)
+        name_tokens: List[str] = [
+            t for t in test_filter if t and not t.lower().endswith(".test.js")
+        ]
+        pattern: str = "|".join(_re.escape(t) for t in name_tokens)
         if pattern:
             cmd.extend(["--test-name-pattern", pattern])
     cmd.extend(js_files)
