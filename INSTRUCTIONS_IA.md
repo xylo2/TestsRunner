@@ -48,4 +48,5 @@ Consulter `docs/TOOLS_ENVIRONMENT_INTERFACE.md` (ou `../tools/docs/TOOLS_ENVIRON
 * **Licence GNU GPL v3** : en-tête obligatoire sur chaque fichier source ; bibliothèques compatibles uniquement (MIT, BSD, Apache 2.0, stdlib) en import paresseux.
 * **Modularité & typage** : modules légers (≤ 250 lignes), extraction des classes dédiées, typage `typing` et validation `os.path.realpath`.
 * **Langues & docstrings** : identifiants et fichiers en **anglais** ; commentaires, docstrings et commits en **français** (docstring ou commentaire français obligatoire sur chaque fonction/méthode).
+* **Assertions & mocks dans les tests** : utiliser `assert` ou `self.assert*` non triviaux (`mock.assert_called*` ne compte pas comme assertion) et limiter `patch(...)`, `patch.object(...)` et `MagicMock()` (1 mock compté par appel, scinder les tests multi-mocks pour garder `mocks <= assertions`).
 * **Validation & Tests** : **100 % des tests au vert**, **0 avertissement** (`ResourceWarning`, etc.) et **couverture minimale 85 %**.

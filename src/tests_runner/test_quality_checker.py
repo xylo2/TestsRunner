@@ -4,7 +4,7 @@
 
 import ast
 import os
-from typing import List, Set, Tuple
+from typing import List, Set
 
 SKIP_DIRS: Set[str] = {
     "__pycache__", ".venv", "venv", ".git",
@@ -46,7 +46,7 @@ def _is_real_assertion(node: ast.AST) -> bool:
             return True
     return False
 def _is_mock_operation(node: ast.AST) -> bool:
-    """Détecte les créations de mocks, patchs ou vérifications assert_called*."""
+    """Détecte uniquement les créations de mocks ou patchs (1 par appel)."""
     if not isinstance(node, ast.Call):
         return False
     func = node.func
@@ -54,9 +54,9 @@ def _is_mock_operation(node: ast.AST) -> bool:
         return True
     if isinstance(func, ast.Attribute):
         attr: str = func.attr
-        if attr in MOCK_CALL_NAMES or attr == "object":
+        if attr in MOCK_CALL_NAMES:
             return True
-        if attr.startswith(MOCK_ASSERT_PREFIX) or attr == "assert_not_called":
+        if attr == "object" and isinstance(func.value, ast.Name) and func.value.id == "patch":
             return True
     return False
 

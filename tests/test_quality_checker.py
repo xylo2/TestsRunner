@@ -20,7 +20,7 @@ class TestQualityChecker(unittest.TestCase):
             t_dir = Path(tmp, "tests")
             t_dir.mkdir(parents=True)
             sample = (
-                "import unittest\n"
+                "import os, unittest\n"
                 "from unittest.mock import MagicMock, patch\n\n"
                 "class SampleTests(unittest.TestCase):\n"
                 "    def test_no_assert(self):\n"
@@ -30,11 +30,14 @@ class TestQualityChecker(unittest.TestCase):
                 "        self.assertTrue(True)\n\n"
                 "    def test_mock_abuse(self):\n"
                 "        m1 = MagicMock()\n"
-                "        m2 = MagicMock()\n"
-                "        m1()\n"
+                "        with patch.object(os, 'getcwd', return_value='/tmp'):\n"
+                "            m1()\n"
                 "        m1.assert_called_once()\n"
                 "        self.assertEqual(1, 1)\n\n"
                 "    def test_valid_behavior(self):\n"
+                "        m = MagicMock()\n"
+                "        m()\n"
+                "        m.assert_called_once()\n"
                 "        with self.assertRaises(ValueError):\n"
                 "            int('abc')\n"
                 "        self.assertEqual(int('42'), 42)\n"
@@ -44,7 +47,7 @@ class TestQualityChecker(unittest.TestCase):
             self.assertEqual(len(findings), 3)
             self.assertTrue(any("test sans assertion" in f for f in findings))
             self.assertTrue(any("assertions triviales" in f for f in findings))
-            self.assertTrue(any("abus de mocks" in f for f in findings))
+            self.assertTrue(any("2 mocks > 1 assertions" in f for f in findings))
     def test_runner_blocking_vs_warning_config(self) -> None:
         """Vérifie fail_on_weak_tests et audit_test_quality dans pyproject.toml."""
         with tempfile.TemporaryDirectory() as tmp:
