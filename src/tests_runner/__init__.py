@@ -9,6 +9,7 @@ from tests_runner.code_rules import check_directory_rules
 from tests_runner.code_size_checker import check_directory_sizes
 from tests_runner.coverage_report import CoverageReporter, CoverageRow
 from tests_runner.runner import ClipboardTestRunner, parse_failed_tests_arg, run_cli
+from tests_runner.test_quality_checker import check_test_quality
 from tests_runner.url_fixer import cleanup_temp_files, repair_project_urls
 
 __version__: str = "0.1.0"
@@ -20,6 +21,7 @@ __all__ = [
     "CoverageRow",
     "check_directory_rules",
     "check_directory_sizes",
+    "check_test_quality",
     "cleanup_temp_files",
     "parse_failed_tests_arg",
     "repair_project_urls",

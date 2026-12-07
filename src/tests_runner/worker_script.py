@@ -4,13 +4,6 @@
 
 WORKER_SCRIPT: str = """
 import io, json, os, sys, unittest, uuid, warnings
-from tests_runner.function_test_adapter import discover_function_tests
-from tests_runner.suite_executor import filter_suite_by_ids, _format_suite_diagnostics
-
-class _StreamResult(unittest.TextTestResult):
-    def startTest(self, test):
-        super().startTest(test)
-        print("__PROGRESS__:" + ".".join(test.id().rsplit(".", 2)[-2:]), flush=True)
 
 files_json, eff_top, proj_root, label, filter_json, cov_base, sources_json = sys.argv[1:8]
 cov = None
@@ -20,9 +13,19 @@ if cov_base:
     data_f = f"{cov_base}.{os.getpid()}.{uuid.uuid4().hex[:8]}"
     cov = coverage.Coverage(data_file=data_f, source=src_list, config_file=False)
     cov.start()
+
 for p in (os.path.join(proj_root, "src"), proj_root):
     if p and os.path.isdir(p) and p not in sys.path:
         sys.path.insert(0, p)
+
+from tests_runner.function_test_adapter import discover_function_tests
+from tests_runner.suite_executor import filter_suite_by_ids, _format_suite_diagnostics
+
+class _StreamResult(unittest.TextTestResult):
+    def startTest(self, test):
+        super().startTest(test)
+        print("__PROGRESS__:" + ".".join(test.id().rsplit(".", 2)[-2:]), flush=True)
+
 loader, suite = unittest.TestLoader(), unittest.TestSuite()
 target_files = [os.path.abspath(tf) for tf in json.loads(files_json)]
 seen_dirs = set()

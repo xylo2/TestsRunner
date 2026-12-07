@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Utilisateur_A
+"""Exécution coordonnée des audits qualité du code et des tests."""
+
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+from tests_runner.code_rules import check_directory_rules
+from tests_runner.code_size_checker import check_directory_sizes
+from tests_runner.env_discovery import discover_project_suites, resolve_scan_dirs
+from tests_runner.test_quality_checker import check_test_quality
+from tests_runner.url_fixer import repair_project_urls
+
+
+def _audit_suites_quality(
+    project_root: str,
+    config: Dict[str, Any],
+    all_errors: List[str],
+    all_warnings: List[str],
+) -> None:
+    """Audite la qualité des fichiers de tests (assertions, mocks)."""
+    if not bool(config.get("audit_test_quality", True)):
+        return
+    suites = discover_project_suites(project_root, config)
+    test_dirs: List[str] = [t_dir for _, t_dir, _ in suites]
+    weak_issues: List[str] = check_test_quality(test_dirs, project_root)
+    if not weak_issues:
+        return
+    if bool(config.get("fail_on_weak_tests", True)):
+        all_errors.extend(weak_issues)
+    else:
+        all_warnings.extend(weak_issues)
+
+
+def run_project_audits(
+    project_root: str, config: Dict[str, Any], auto_fix: bool
+) -> Tuple[List[str], List[str], List[str]]:
+    """Exécute la réparation d'URLs/SVG, SPDX, tailles et qualité des tests."""
+    url_results: Dict[str, int] = repair_project_urls(
+        Path(project_root),
+        extra_excluded_dirs=config.get("extra_excluded_dirs", []),
+        extra_artifacts=config.get("temp_artifacts", []),
+        extra_domains=config.get("canonical_domains", {}),
+        url_replacements=config.get("url_replacements", {}),
+        repo_name=str(config.get("repo_name", "")),
+    )
+    repaired_files: List[str] = sorted(k for k, v in url_results.items() if v)
+    all_errors: List[str] = []
+    all_warnings: List[str] = []
+    require_spdx: bool = bool(config.get("require_spdx", True))
+    max_file: int = int(config.get("max_file_lines", 250))
+    warn_func: int = int(config.get("warn_function_lines", 35))
+    max_func: int = int(config.get("max_function_lines", 50))
+    for scan_root in resolve_scan_dirs(project_root, config):
+        all_errors.extend(
+            check_directory_rules(
+                scan_root, require_spdx=require_spdx, auto_fix=auto_fix
+            )
+        )
+        f_errs, f_warns, fn_errs = check_directory_sizes(
+            scan_root,
+            max_file_lines=max_file,
+            warn_func_lines=warn_func,
+            max_func_lines=max_func,
+        )
+        all_errors.extend(f_errs + fn_errs)
+        all_warnings.extend(f_warns)
+    _audit_suites_quality(project_root, config, all_errors, all_warnings)
+    return all_errors, all_warnings, repaired_files

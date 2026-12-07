@@ -10,8 +10,7 @@ import sys
 import tempfile
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from tests_runner.code_rules import check_directory_rules
-from tests_runner.code_size_checker import check_directory_sizes
+from tests_runner.audit_runner import run_project_audits
 from tests_runner.config_loader import load_project_config, parse_failed_tests_arg
 from tests_runner.coverage_combiner import build_combined_coverage_report
 from tests_runner.env_discovery import (
@@ -25,7 +24,6 @@ from tests_runner.suite_executor import (
     run_unittest_suite,
     truncate_diagnostic,
 )
-from tests_runner.url_fixer import repair_project_urls
 
 
 class ClipboardTestRunner:
@@ -57,19 +55,10 @@ class ClipboardTestRunner:
             if min_coverage is not None
             else (float(cfg_min) if cfg_min is not None else None)
         )
-    def _run_audits(self) -> Tuple[List[str], List[str], List[str]]:
-        """Exécute la réparation d'URLs/SVG, les règles SPDX et les tailles."""
-        url_results: Dict[str, int] = repair_project_urls(Path(self.project_root), extra_excluded_dirs=self.config.get("extra_excluded_dirs", []), extra_artifacts=self.config.get("temp_artifacts", []), extra_domains=self.config.get("canonical_domains", {}), url_replacements=self.config.get("url_replacements", {}), repo_name=str(self.config.get("repo_name", "")))
-        repaired_files: List[str] = sorted(k for k, v in url_results.items() if v)
-        all_errors, all_warnings = [], []
-        require_spdx, max_file, warn_func, max_func = bool(self.config.get("require_spdx", True)), int(self.config.get("max_file_lines", 250)), int(self.config.get("warn_function_lines", 35)), int(self.config.get("max_function_lines", 50))
-        for scan_root in resolve_scan_dirs(self.project_root, self.config):
-            all_errors.extend(check_directory_rules(scan_root, require_spdx=require_spdx, auto_fix=self.auto_fix))
-            f_errs, f_warns, fn_errs = check_directory_sizes(scan_root, max_file_lines=max_file, warn_func_lines=warn_func, max_func_lines=max_func)
-            all_errors.extend(f_errs + fn_errs)
-            all_warnings.extend(f_warns)
-        return all_errors, all_warnings, repaired_files
 
+    def _run_audits(self) -> Tuple[List[str], List[str], List[str]]:
+        """Exécute la réparation d'URLs/SVG, SPDX, tailles et qualité tests."""
+        return run_project_audits(self.project_root, self.config, self.auto_fix)
     def _execute_suites(
         self,
         v8_cov_dir: Optional[str] = None,
@@ -105,7 +94,7 @@ class ClipboardTestRunner:
         return total_tests, total_failed, blocks
 
     def _run_with_coverage(self, audit_errors: List[str]) -> Tuple[int, int, List[str]]:
-        """Exécute les suites isolées sous coverage.py parallèle puis fusionne les données."""
+        """Exécute les suites isolées sous coverage.py puis fusionne."""
         import coverage  # type: ignore[import-not-found]
         scan_dirs: List[str] = resolve_scan_dirs(self.project_root, self.config)
         sources: List[str] = [os.path.realpath(d) for d in (scan_dirs or [self.project_root])]
@@ -122,8 +111,9 @@ class ClipboardTestRunner:
         if self.min_coverage is not None and not self.failed_tests and global_rate < self.min_coverage:
             audit_errors.append(f"Couverture insuffisante : {global_rate:.1f}% < {self.min_coverage:.1f}%")
         return total_tests, total_failed, blocks
+
     def _emit_and_finish(self, total_tests: int, total_failed: int, audit_errors: List[str], repaired_files: List[str], blocks: List[str]) -> int:
-        """Formate le rapport final, l'enregistre et retourne le code de sortie."""
+        """Formate le rapport final, l'enregistre et retourne le code."""
         has_errors: bool = total_failed > 0 or bool(audit_errors)
         fix_note: str = f" ({len(repaired_files)} fichier(s) URL/SVG réparé(s))" if repaired_files else ""
         if has_errors:

@@ -26,19 +26,27 @@ class TestTestsRunnerPackage(unittest.TestCase):
     def test_resolve_venv_python_bootstraps_when_missing(self) -> None:
         """Vérifie la création automatique du .venv et pip install -e ."""
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+            Path(tmp, "pyproject.toml").write_text(
+                "[project]\nname='x'\n", encoding="utf-8"
+            )
             calls = []
 
             def fake_run(cmd, **kwargs):
                 calls.append(cmd)
                 if len(cmd) >= 4 and cmd[2] == "venv":
-                    py_rel = Path("Scripts/python.exe") if os.name == "nt" else Path("bin/python")
+                    py_rel = (
+                        Path("Scripts/python.exe")
+                        if os.name == "nt"
+                        else Path("bin/python")
+                    )
                     py_full = Path(cmd[3]) / py_rel
                     py_full.parent.mkdir(parents=True, exist_ok=True)
                     py_full.write_text("", encoding="utf-8")
                 return subprocess.CompletedProcess(cmd, 0)
 
-            with patch("tests_runner.env_discovery.subprocess.run", side_effect=fake_run):
+            with patch(
+                "tests_runner.env_discovery.subprocess.run", side_effect=fake_run
+            ):
                 venv_py = resolve_venv_python(tmp)
             self.assertIsNotNone(venv_py)
             self.assertTrue(any("venv" in c for c in calls))
@@ -47,19 +55,27 @@ class TestTestsRunnerPackage(unittest.TestCase):
     def test_resolve_venv_skips_editable_without_project_section(self) -> None:
         """Vérifie qu'un pyproject.toml sans [project] évite UNKNOWN-0.0.0."""
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "pyproject.toml").write_text("[tool.tests-runner]\n", encoding="utf-8")
+            Path(tmp, "pyproject.toml").write_text(
+                "[tool.tests-runner]\n", encoding="utf-8"
+            )
             calls = []
 
             def fake_run(cmd, **kwargs):
                 calls.append(cmd)
                 if len(cmd) >= 4 and cmd[2] == "venv":
-                    py_rel = Path("Scripts/python.exe") if os.name == "nt" else Path("bin/python")
+                    py_rel = (
+                        Path("Scripts/python.exe")
+                        if os.name == "nt"
+                        else Path("bin/python")
+                    )
                     py_full = Path(cmd[3]) / py_rel
                     py_full.parent.mkdir(parents=True, exist_ok=True)
                     py_full.write_text("", encoding="utf-8")
                 return subprocess.CompletedProcess(cmd, 0)
 
-            with patch("tests_runner.env_discovery.subprocess.run", side_effect=fake_run):
+            with patch(
+                "tests_runner.env_discovery.subprocess.run", side_effect=fake_run
+            ):
                 resolve_venv_python(tmp)
             self.assertFalse(any("-e" in c and tmp in c for c in calls))
     def test_parse_failed_tests_arg(self) -> None:
@@ -72,7 +88,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
         self.assertEqual(parse_failed_tests_arg(""), [])
 
     def test_repair_project_urls_svg_and_cleanup(self) -> None:
-        """Vérifie la réparation des URLs, SVG et purge temporaire."""
+        """Vérifie la réparation des URLs, SVG, badges GitHub et purge."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "iaexport").write_text("temp", encoding="utf-8")
@@ -81,6 +97,15 @@ class TestTestsRunnerPackage(unittest.TestCase):
             bad_svg: str = "http" + ":w3.org/2000/svg"
             svg_file.write_text(
                 f'<svg xmlns="{bad_svg}"></svg>\n', encoding="utf-8"
+            )
+            gh_base: str = "https://" + "github" + ".com"
+            readme = root / "README.md"
+            readme.write_text(
+                f"[![CI]({gh_base})]({gh_base})\n"
+                f"[TestsRunner]({gh_base})\n"
+                f"[ci-badge]: {gh_base}\n"
+                f"pip install git+{gh_base}\n",
+                encoding="utf-8",
             )
             sample = root / "sample.py"
             dom_ex: str = "example" + ".com"
@@ -100,11 +125,13 @@ class TestTestsRunnerPackage(unittest.TestCase):
                 root,
                 extra_artifacts=["custom.tmp"],
                 extra_domains={dom_fr: "www." + dom_fr},
+                repo_name="DemoRepo",
             )
             self.assertFalse((root / "iaexport").exists())
             self.assertFalse((root / "custom.tmp").exists())
             self.assertEqual(res.get("sample.py"), 1)
             self.assertEqual(res.get("icon.svg"), 1)
+            self.assertEqual(res.get("README.md"), 1)
             svg_txt: str = svg_file.read_text(encoding="utf-8")
             self.assertIn("http://www." + "w3" + ".org/2000/svg", svg_txt)
             fixed: str = sample.read_text(encoding="utf-8")
@@ -113,7 +140,9 @@ class TestTestsRunnerPackage(unittest.TestCase):
             self.assertIn("https://www." + "google" + ".com/search", fixed)
             self.assertIn("https://" + "github" + ".com/user/repo", fixed)
             self.assertIn("https://www." + "mon-domaine" + ".fr/page", fixed)
-
+            rd_txt: str = readme.read_text(encoding="utf-8")
+            self.assertIn("/xylo2/DemoRepo/actions/workflows/ci.yml", rd_txt)
+            self.assertIn("/xylo2/TestsRunner)", rd_txt)
     def test_code_rules_and_sizes(self) -> None:
         """Vérifie la détection SPDX, backticks et tailles JS/Python."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -146,21 +175,29 @@ class TestTestsRunnerPackage(unittest.TestCase):
             'suites = ["s1", "s2"]\n'
             "require_spdx = false\n"
             "max_file_lines = 180\n"
+            'repo_name = "MonProjet"\n'
             "[tool.tests-runner.canonical_domains]\n"
             '"ex.fr" = "www.ex.fr"\n'
+            "[tool.tests-runner.url_replacements]\n"
+            '"old.ex" = "new.ex"\n'
         )
-        parsed = _parse_simple_toml(sample_toml)
+        parsed = _parse_simple_toml(
+            sample_toml + "[tool.tests-runner]\nraw_bare = ValeurBrute\n"
+        )
         self.assertEqual(parsed["suites"], ["s1", "s2"])
         self.assertFalse(parsed["require_spdx"])
         self.assertEqual(parsed["max_file_lines"], 180)
+        self.assertEqual(parsed["raw_bare"], "ValeurBrute")
         doms = parsed["canonical_domains"]
         self.assertEqual(doms["ex.fr"], "www.ex.fr")
+        self.assertEqual(parsed["url_replacements"]["old.ex"], "new.ex")
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(load_project_config(tmp), {})
             toml_path = Path(tmp, "pyproject.toml")
             toml_path.write_text(sample_toml, encoding="utf-8")
             loaded = load_project_config(tmp)
             self.assertEqual(loaded["max_file_lines"], 180)
+            self.assertEqual(loaded["repo_name"], "MonProjet")
 
 
 if __name__ == "__main__":
