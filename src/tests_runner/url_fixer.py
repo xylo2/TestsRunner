@@ -18,10 +18,13 @@ TARGET_EXTS: Set[str] = {
 DEFAULT_TEMP_ARTIFACTS: Tuple[str, ...] = ("iaexport", "verification_liens.txt")
 KNOWN_SIBLING_REPOS: Tuple[str, ...] = (
     "AnonVault", "AudioTranscriber", "ContactsNormalizer",
-    "DocumentExtractor", "MediaReader", "TextAnonymizer", "TestsRunner",
+    "DesktopAppKit", "DocumentExtractor", "MediaReader",
+    "ProjectExporter", "TextAnonymizer", "TestsRunner",
 )
 PKG_TO_REPO: Dict[str, str] = {
     "tests-runner": "TestsRunner",
+    "desktop-app-kit": "DesktopAppKit",
+    "project-exporter": "ProjectExporter",
     "contact-normalizer": "ContactsNormalizer",
     "text-anonymizer": "TextAnonymizer",
     "audio-transcriber": "AudioTranscriber",
@@ -53,8 +56,6 @@ def cleanup_temp_files(root_dir: Path, extra_artifacts: Iterable[str] = ()) -> i
                 Path(curr_root, fname).unlink(missing_ok=True)
                 removed += 1
     return removed
-
-
 def _repair_svg_and_schemes(text: str) -> Tuple[str, int]:
     """Répare les namespaces SVG tronqués et les schémas http(s) malformés."""
     total_fixes: int = 0
@@ -77,6 +78,8 @@ def _repair_svg_and_schemes(text: str) -> Tuple[str, int]:
         text, n_slash = slash_re.subn(rf"{proto}://\1", text)
         total_fixes += n_slash
     return text, total_fixes
+
+
 def _repair_reference_badges(text: str, ci_url: str, scheme: str) -> Tuple[str, int]:
     """Restaure les définitions de liens de référence Markdown ([ci-badge], etc.)."""
     lic_badge: str = scheme + "://img." + "shields" + ".io/badge/License-GPLv3-blue.svg"
@@ -91,8 +94,6 @@ def _repair_reference_badges(text: str, ci_url: str, scheme: str) -> Tuple[str, 
         text, n = pat.subn(f"[{label}]: {target_url}", text)
         fixes += n
     return text, fixes
-
-
 def _apply_github_dynamic_rules(
     text: str, repo_name: str, github_base: str, scheme: str = "https"
 ) -> Tuple[str, int]:
@@ -125,8 +126,6 @@ def _apply_github_dynamic_rules(
         text, n_g = git_re.subn(f"git+{github_base}/xylo2/{repo_name}.git", text)
         fixes += n_g
     return text, fixes
-
-
 def _repair_content(
     text: str,
     repo_name: str = "",
