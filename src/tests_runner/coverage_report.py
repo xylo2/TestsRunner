@@ -74,10 +74,8 @@ def _collect_docstring_lines(source: str) -> Set[int]:
             end_ln: int = getattr(first, "end_lineno", first.lineno)
             doc_lines.update(range(first.lineno, end_ln + 1))
     return doc_lines
-
-
 def get_executable_lines(filepath: str) -> Set[int]:
-    """Retourne les numéros de lignes contenant des instructions exécutables."""
+    """Retourne les numéros de lignes de début d'instruction exécutable."""
     try:
         with open(filepath, "r", encoding="utf-8", errors="replace") as f_in:
             source: str = f_in.read()
@@ -91,12 +89,21 @@ def get_executable_lines(filepath: str) -> Set[int]:
     }
     try:
         tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+        at_stmt_start: bool = True
         for tok_type, _, start, _, _ in tokens:
-            if tok_type not in ignored_types and start[0] not in doc_lines:
+            if tok_type == tokenize.NEWLINE:
+                at_stmt_start = True
+                continue
+            if tok_type in ignored_types or start[0] in doc_lines:
+                continue
+            if at_stmt_start:
                 exec_lines.add(start[0])
+                at_stmt_start = False
     except tokenize.TokenError:
         pass
     return exec_lines
+
+
 class CoverageReporter:
     """Calcule et formate le rapport de couverture des modules d'un répertoire."""
 
@@ -156,6 +163,7 @@ class CoverageReporter:
                     rel_path: str = os.path.relpath(full_path, self.base_dir).replace("\\", "/")
                     rows.append(CoverageRow(rel_path, len(exec_lines), len(hit_lines), sorted(exec_lines - hit_lines)))
         return rows
+
     def compute_global_rate(self, rows: List[CoverageRow]) -> float:
         """Calcule le taux global de couverture sur l'ensemble des lignes."""
         tot_exec: int = sum(r.executable for r in rows)
