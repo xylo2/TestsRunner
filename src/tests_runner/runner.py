@@ -35,9 +35,12 @@ class ClipboardTestRunner:
         use_clipboard: bool = True,
         report_file: Optional[str] = None,
         coverage_file: Optional[str] = None,
+        coverage_pct_file: Optional[str] = None,
         failed_tests: Optional[List[str]] = None,
         min_coverage: Optional[float] = None,
         auto_fix: bool = False,
+        audit_only: bool = False,
+        skip_audit: bool = False,
         clipboard_fn: Optional[Callable[[str], None]] = None,
     ) -> None:
         """Initialise le lanceur pour le répertoire projet donné."""
@@ -45,8 +48,11 @@ class ClipboardTestRunner:
         self.use_clipboard: bool = use_clipboard
         self.report_file: Optional[str] = report_file
         self.coverage_file: Optional[str] = coverage_file
+        self.coverage_pct_file: Optional[str] = coverage_pct_file
         self.failed_tests: List[str] = failed_tests or []
         self.auto_fix: bool = auto_fix
+        self.audit_only: bool = audit_only
+        self.skip_audit: bool = skip_audit
         self.clipboard_fn: Callable[[str], None] = clipboard_fn or copy_to_clipboard
         self.config: Dict[str, Any] = load_project_config(self.project_root)
         cfg_min = self.config.get("min_coverage")
@@ -55,10 +61,40 @@ class ClipboardTestRunner:
             if min_coverage is not None
             else (float(cfg_min) if cfg_min is not None else None)
         )
-
     def _run_audits(self) -> Tuple[List[str], List[str], List[str]]:
-        """Exécute la réparation d'URLs/SVG, SPDX, tailles et qualité tests."""
-        return run_project_audits(self.project_root, self.config, self.auto_fix)
+        """Exécute la réparation/contrôle d'URLs, SPDX, tailles et qualité."""
+        return run_project_audits(
+            self.project_root, self.config, self.auto_fix, check_only=self.audit_only
+        )
+
+    def _run_suite_pair(
+        self,
+        label: str,
+        tests_dir: str,
+        top_dir: str,
+        v8_cov_dir: Optional[str],
+        cov_data_file: Optional[str],
+        cov_sources: Optional[List[str]],
+    ) -> Tuple[int, int, List[str]]:
+        """Exécute les tests Python et Node.js d'un répertoire de suite."""
+        fail_warn: bool = bool(self.config.get("fail_on_warnings", False))
+        active_filter: Optional[List[str]] = self.failed_tests or None
+        blocks: List[str] = []
+        run_cnt, fail_cnt, diag = run_unittest_suite(
+            tests_dir, top_dir, label,
+            test_filter=active_filter, cov_data_file=cov_data_file, cov_sources=cov_sources,
+        )
+        if diag:
+            blocks.append(diag)
+            if fail_warn and fail_cnt == 0 and "=== WARNINGS " in diag:
+                fail_cnt += 1
+        js_cnt, js_fail, js_diag = run_node_tests(
+            tests_dir, f"{label} (JS)", v8_cov_dir=v8_cov_dir, test_filter=active_filter
+        )
+        if js_diag:
+            blocks.append(js_diag)
+        return run_cnt + js_cnt, fail_cnt + js_fail, blocks
+
     def _execute_suites(
         self,
         v8_cov_dir: Optional[str] = None,
@@ -67,30 +103,13 @@ class ClipboardTestRunner:
     ) -> Tuple[int, int, List[str]]:
         """Exécute toutes les suites Python (isolées) et Node.js découvertes."""
         total_tests, total_failed, blocks = 0, 0, []
-        fail_warn: bool = bool(self.config.get("fail_on_warnings", False))
-        active_filter: Optional[List[str]] = self.failed_tests or None
         for label, tests_dir, top_dir in discover_project_suites(self.project_root, self.config):
-            run_cnt, fail_cnt, diag = run_unittest_suite(
-                tests_dir, top_dir, label,
-                test_filter=active_filter,
-                cov_data_file=cov_data_file,
-                cov_sources=cov_sources,
+            r_cnt, f_cnt, s_blocks = self._run_suite_pair(
+                label, tests_dir, top_dir, v8_cov_dir, cov_data_file, cov_sources
             )
-            total_tests += run_cnt
-            total_failed += fail_cnt
-            if diag:
-                blocks.append(diag)
-                if fail_warn and fail_cnt == 0 and "=== WARNINGS " in diag:
-                    total_failed += 1
-            js_cnt, js_fail, js_diag = run_node_tests(
-                tests_dir, f"{label} (JS)",
-                v8_cov_dir=v8_cov_dir,
-                test_filter=active_filter,
-            )
-            total_tests += js_cnt
-            total_failed += js_fail
-            if js_diag:
-                blocks.append(js_diag)
+            total_tests += r_cnt
+            total_failed += f_cnt
+            blocks.extend(s_blocks)
         return total_tests, total_failed, blocks
 
     def _run_with_coverage(self, audit_errors: List[str]) -> Tuple[int, int, List[str]]:
@@ -107,12 +126,23 @@ class ClipboardTestRunner:
             )
             cov = coverage.Coverage(data_file=cov_base, config_file=False)
             cov.combine(data_paths=[cov_dir], strict=False)
-            global_rate: float = build_combined_coverage_report(scan_dirs, self.project_root, None, v8_dir, str(self.coverage_file), cov_data=cov.get_data())
-        if self.min_coverage is not None and not self.failed_tests and global_rate < self.min_coverage:
-            audit_errors.append(f"Couverture insuffisante : {global_rate:.1f}% < {self.min_coverage:.1f}%")
+            out_cov: str = self.coverage_file or os.path.join(cov_dir, "cov.txt")
+            rate: float = build_combined_coverage_report(
+                scan_dirs, self.project_root, None, v8_dir, out_cov, cov_data=cov.get_data()
+            )
+        if self.coverage_pct_file:
+            Path(self.coverage_pct_file).write_text(f"{rate:.1f}%", encoding="utf-8", newline="\n")
+        if self.min_coverage is not None and not self.failed_tests and rate < self.min_coverage:
+            audit_errors.append(f"Couverture insuffisante : {rate:.1f}% < {self.min_coverage:.1f}%")
         return total_tests, total_failed, blocks
-
-    def _emit_and_finish(self, total_tests: int, total_failed: int, audit_errors: List[str], repaired_files: List[str], blocks: List[str]) -> int:
+    def _emit_and_finish(
+        self,
+        total_tests: int,
+        total_failed: int,
+        audit_errors: List[str],
+        repaired_files: List[str],
+        blocks: List[str],
+    ) -> int:
         """Formate le rapport final, l'enregistre et retourne le code."""
         has_errors: bool = total_failed > 0 or bool(audit_errors)
         fix_note: str = f" ({len(repaired_files)} fichier(s) URL/SVG réparé(s))" if repaired_files else ""
@@ -130,8 +160,13 @@ class ClipboardTestRunner:
 
     def run(self) -> int:
         """Exécute le cycle complet et retourne 0 si succès, 1 sinon."""
-        audit_errors, audit_warnings, repaired_files = self._run_audits()
-        if self.coverage_file:
+        if self.skip_audit:
+            audit_errors, audit_warnings, repaired_files = [], [], []
+        else:
+            audit_errors, audit_warnings, repaired_files = self._run_audits()
+        if self.audit_only:
+            total_tests, total_failed, blocks = 0, 0, []
+        elif self.coverage_file or self.coverage_pct_file:
             total_tests, total_failed, blocks = self._run_with_coverage(audit_errors)
         else:
             total_tests, total_failed, blocks = self._execute_suites()
@@ -152,12 +187,26 @@ def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Lanceur de tests et audit qualité IA")
     parser.add_argument("--no-clipboard", action="store_true")
     parser.add_argument("--fix", action="store_true")
+    parser.add_argument("--audit-only", action="store_true")
+    parser.add_argument("--skip-audit", action="store_true")
     parser.add_argument("--report-file", type=str, default=None)
     parser.add_argument("--coverage-file", type=str, default=None)
+    parser.add_argument("--coverage-pct-file", type=str, default=None)
     parser.add_argument("--failed-tests", type=str, default="")
     parser.add_argument("--min-coverage", type=float, default=None)
     args = parser.parse_args(raw_argv)
-    return ClipboardTestRunner(project_root=project_root, use_clipboard=not args.no_clipboard, report_file=args.report_file, coverage_file=args.coverage_file, failed_tests=parse_failed_tests_arg(args.failed_tests), min_coverage=args.min_coverage, auto_fix=args.fix).run()
+    return ClipboardTestRunner(
+        project_root=project_root,
+        use_clipboard=not args.no_clipboard,
+        report_file=args.report_file,
+        coverage_file=args.coverage_file,
+        coverage_pct_file=args.coverage_pct_file,
+        failed_tests=parse_failed_tests_arg(args.failed_tests),
+        min_coverage=args.min_coverage,
+        auto_fix=args.fix,
+        audit_only=args.audit_only,
+        skip_audit=args.skip_audit,
+    ).run()
 
 
 def main() -> int:

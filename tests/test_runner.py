@@ -17,6 +17,7 @@ from tests_runner.config_loader import (
     parse_failed_tests_arg,
 )
 from tests_runner.env_discovery import resolve_venv_python
+from tests_runner.runner import ClipboardTestRunner
 from tests_runner.url_fixer import repair_project_urls
 
 
@@ -51,7 +52,6 @@ class TestTestsRunnerPackage(unittest.TestCase):
             self.assertIsNotNone(venv_py)
             self.assertTrue(any("venv" in c for c in calls))
             self.assertTrue(any("-e" in c and tmp in c for c in calls))
-
     def test_resolve_venv_skips_editable_without_project_section(self) -> None:
         """Vérifie qu'un pyproject.toml sans [project] évite UNKNOWN-0.0.0."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -78,6 +78,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
             ):
                 resolve_venv_python(tmp)
             self.assertFalse(any("-e" in c and tmp in c for c in calls))
+
     def test_parse_failed_tests_arg(self) -> None:
         """Vérifie le découpage d'identifiants par virgules ou espaces."""
         raw_val: str = "test_a, test_b test_c"
@@ -143,6 +144,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
             rd_txt: str = readme.read_text(encoding="utf-8")
             self.assertIn("/xylo2/DemoRepo/actions/workflows/ci.yml", rd_txt)
             self.assertIn("/xylo2/TestsRunner)", rd_txt)
+
     def test_code_rules_and_sizes(self) -> None:
         """Vérifie la détection SPDX, backticks et tailles JS/Python."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -167,7 +169,6 @@ class TestTestsRunnerPackage(unittest.TestCase):
             self.assertTrue(any("backticks" in r for r in rules))
             self.assertEqual(len(file_errs), 1)
             self.assertTrue(any("bigFunc" in e for e in fn_errs))
-
     def test_config_loader_and_simple_toml(self) -> None:
         """Vérifie le chargement pyproject.toml et le parseur simple."""
         sample_toml = (
@@ -198,6 +199,26 @@ class TestTestsRunnerPackage(unittest.TestCase):
             loaded = load_project_config(tmp)
             self.assertEqual(loaded["max_file_lines"], 180)
             self.assertEqual(loaded["repo_name"], "MonProjet")
+
+    def test_audit_only_skip_audit_and_coverage_pct_file(self) -> None:
+        """Vérifie les modes --audit-only, --skip-audit et --coverage-pct-file."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "iaexport").write_text("temp", encoding="utf-8")
+            rc_audit_ko = ClipboardTestRunner(
+                project_root=tmp, use_clipboard=False, audit_only=True
+            ).run()
+            self.assertEqual(rc_audit_ko, 1)
+            self.assertTrue((root / "iaexport").exists())
+            pct_out = root / "cov_pct.txt"
+            rc_skip = ClipboardTestRunner(
+                project_root=tmp,
+                use_clipboard=False,
+                skip_audit=True,
+                coverage_pct_file=str(pct_out),
+            ).run()
+            self.assertEqual(rc_skip, 0)
+            self.assertTrue(pct_out.read_text(encoding="utf-8").endswith("%"))
 
 
 if __name__ == "__main__":
