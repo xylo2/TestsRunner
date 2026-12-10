@@ -54,7 +54,7 @@ if total == 0:
 stream = io.StringIO()
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
-    res = unittest.TextTestRunner(stream=stream, verbosity=1, resultclass=_StreamResult).run(suite)
+    res = unittest.TextTestRunner(stream=stream, verbosity=1, descriptions=False, resultclass=_StreamResult).run(suite)
 if cov is not None:
     cov.stop()
     cov.save()

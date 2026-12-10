@@ -41,6 +41,7 @@ def _audit_source_dirs(
 ) -> None:
     """Contrôle SPDX, docstrings et tailles des fichiers et fonctions."""
     require_spdx: bool = bool(config.get("require_spdx", True))
+    warn_file: int = int(config.get("warn_file_lines", 210))
     max_file: int = int(config.get("max_file_lines", 250))
     warn_func: int = int(config.get("warn_function_lines", 35))
     max_func: int = int(config.get("max_function_lines", 50))
@@ -53,6 +54,7 @@ def _audit_source_dirs(
             max_file_lines=max_file,
             warn_func_lines=warn_func,
             max_func_lines=max_func,
+            warn_file_lines=warn_file,
         )
         all_errors.extend(f_errs + fn_errs)
         all_warnings.extend(f_warns)

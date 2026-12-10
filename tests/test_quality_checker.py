@@ -95,6 +95,30 @@ class TestQualityChecker(unittest.TestCase):
             )
             self.assertEqual(runner_off.run(), 0)
 
+    def test_detects_compacted_python_and_js_lines(self) -> None:
+        from tests_runner.code_rules import check_directory_rules
+
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "compact_py.py").write_text(
+                '# SPDX-License-Identifier: GPL-3.0-or-later\n'
+                '"""Mod."""\n\n'
+                'def f(x):\n'
+                '    """Doc."""\n'
+                '    a = 1; b = 2\n'
+                '    if x: return a + b\n',
+                encoding="utf-8",
+            )
+            Path(tmp, "compact_js.js").write_text(
+                "// SPDX-License-Identifier: GPL-3.0-or-later\n"
+                "const a = 1; const b = 2; const c = 3; const d = 4; const e = 5; const f = 6; const g = 7;\n",
+                encoding="utf-8",
+            )
+            violations = check_directory_rules(tmp, require_spdx=True)
+            joined = "\n".join(violations)
+            self.assertIn("plusieurs instructions compactées", joined)
+            self.assertIn("bloc 'if' compacté", joined)
+            self.assertIn("ligne JavaScript compactée", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,7 @@ import os
 import re
 from typing import List, Set, Tuple
 
+WARN_FILE_LINES: int = 210
 MAX_FILE_LINES: int = 250
 WARN_FUNCTION_LINES: int = 35
 MAX_FUNCTION_LINES: int = 50
@@ -104,6 +105,7 @@ def check_directory_sizes(
     max_file_lines: int = MAX_FILE_LINES,
     warn_func_lines: int = WARN_FUNCTION_LINES,
     max_func_lines: int = MAX_FUNCTION_LINES,
+    warn_file_lines: int = WARN_FILE_LINES,
 ) -> Tuple[List[str], List[str], List[str]]:
     """Vérifie le nombre de lignes par fichier et par fonction dans top_dir."""
     file_violations: List[str] = []
@@ -124,7 +126,17 @@ def check_directory_sizes(
                 continue
             lines: List[str] = source.splitlines()
             if len(lines) > max_file_lines:
-                file_violations.append(f"{rel_path}: {len(lines)} lignes > {max_file_lines}")
+                file_violations.append(
+                    f"{rel_path}: {len(lines)} lignes > {max_file_lines} — "
+                    "vérifie ta méthode de comptage (sauts de ligne / outil Python) "
+                    "et découpe en classes/modules dédiés"
+                )
+            elif len(lines) >= warn_file_lines:
+                func_warnings.append(
+                    f"{rel_path}: {len(lines)} lignes >= {warn_file_lines} "
+                    f"(max {max_file_lines}) — vérifie ta méthode de comptage "
+                    "(sauts de ligne / outil Python) et anticipe le découpage"
+                )
             if ext == ".py":
                 w_list, e_list = _check_python_functions(source, rel_path, warn_func_lines, max_func_lines)
             elif ext == ".js":
