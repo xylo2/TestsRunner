@@ -1,20 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Exécution hybride rapide et isolée (GUI) des suites de tests."""
+"""Exécution et filtrage des suites de tests Python et Node.js."""
 
-import ast
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
-import threading
-import time
-from typing import Callable, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from tests_runner.suite_helpers import (
-    MAX_DIAG_CHARS,
     _format_suite_diagnostics,
     filter_suite_by_ids,
     find_node_binary,
@@ -22,223 +18,221 @@ from tests_runner.suite_helpers import (
 )
 from tests_runner.worker_script import WORKER_SCRIPT
 
-STALL_TIMEOUT_SEC: float = 30.0
-_PRINT_LOCK = threading.Lock()
-
-
-def _resolve_discover_top_dir(start_dir: str, top_level_dir: str) -> str:
-    """Retourne le parent de tests/ si tests est un package, sinon start_dir."""
-    suite_root: str = os.path.dirname(os.path.abspath(start_dir))
-    if os.path.isfile(os.path.join(start_dir, "__init__.py")):
-        if os.path.normcase(suite_root) != os.path.normcase(os.path.abspath(top_level_dir)):
-            return suite_root
-        return top_level_dir
-    return start_dir
-
-
-def _uses_gui_toolkit(filepath: str) -> bool:
-    """Vérifie via AST si le fichier importe réellement tkinter ou gui_anonymizer."""
-    try:
-        tree = ast.parse(Path(filepath).read_text(encoding="utf-8", errors="replace"))
-    except (OSError, SyntaxError):
-        return False
-    gui_mods = {"tkinter", "gui_anonymizer", "tests.gui_test_helpers"}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import) and any(a.name.split(".")[0] in gui_mods for a in node.names):
-            return True
-        if isinstance(node, ast.ImportFrom) and node.module and (node.module in gui_mods or node.module.startswith("tkinter")):
-            return True
-    return False
-def _watch_worker_stall(
-    proc: subprocess.Popen, state: dict, stop_evt: threading.Event
-) -> None:
-    """Interrompt le worker si un test reste figé au-delà de STALL_TIMEOUT_SEC."""
-    while not stop_evt.wait(1.0):
-        if time.monotonic() - float(state["last_ts"]) > STALL_TIMEOUT_SEC:
-            state["timed_out"] = True
-            proc.kill()
-            return
-
-
-def _drain_worker_stream(proc: subprocess.Popen, state: dict) -> Tuple[Optional[dict], List[str]]:
-    """Lit la sortie stdout d'un worker en fermant proprement le flux."""
-    payload: Optional[dict] = None
-    raw_lines: List[str] = []
-    if proc.stdout is None:
-        return payload, raw_lines
-    with proc.stdout:
-        for line in proc.stdout:
-            state["last_ts"] = time.monotonic()
-            clean: str = line.rstrip("\r\n")
-            if clean.startswith("__WORKER_JSON__:"):
-                payload = json.loads(clean.split(":", 1)[1])
-            elif clean.startswith("__PROGRESS__:"):
-                state["current"] = clean.split(":", 1)[1]
-                with _PRINT_LOCK:
-                    print(f"  -> {state['current']}", flush=True)
-            else:
-                raw_lines.append(clean)
-    return payload, raw_lines
-
-
-def _run_worker_batch(
-    test_files: List[str], effective_top: str, project_root: str,
-    label: str, filter_json: str, cov_data_file: str, sources_json: str,
-) -> Tuple[int, int, str]:
-    """Exécute un lot de fichiers et diffuse chaque test en direct avec timeout."""
-    cmd: List[str] = [
-        sys.executable, "-u", "-c", WORKER_SCRIPT,
-        json.dumps(test_files), effective_top, project_root, label,
-        filter_json, cov_data_file, sources_json,
-    ]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    state: dict = {"last_ts": time.monotonic(), "current": label, "timed_out": False}
-    stop_evt = threading.Event()
-    threading.Thread(target=_watch_worker_stall, args=(proc, state, stop_evt), daemon=True).start()
-    try:
-        payload, raw_lines = _drain_worker_stream(proc, state)
-        proc.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
-        state["timed_out"] = True
-    finally:
-        stop_evt.set()
-    if state["timed_out"]:
-        return 1, 1, f"=== TIMEOUT {label} (> {STALL_TIMEOUT_SEC:.0f}s sur {state['current']}) ==="
-    if payload is not None:
-        return int(payload["total"]), int(payload["failed"]), str(payload["diag"])
-    if proc.returncode != 0:
-        return 1, 1, f"=== CRASH {label} (rc={proc.returncode}) ===\n" + "\n".join(raw_lines)
-    return 0, 0, ""
-def _build_test_batches(start_dir: str, suite_label: str) -> List[Tuple[str, List[str]]]:
-    """Sépare les tests purs en 1 lot et regroupe tous les tests GUI en 1 seul worker."""
-    all_files: List[str] = sorted(
-        os.path.join(start_dir, fn)
-        for fn in os.listdir(start_dir)
-        if fn.startswith("test_") and fn.endswith(".py")
-    )
-    core_files: List[str] = [f for f in all_files if not _uses_gui_toolkit(f)]
-    gui_files: List[str] = [f for f in all_files if _uses_gui_toolkit(f)]
-    batches: List[Tuple[str, List[str]]] = []
-    if core_files:
-        batches.append((f"{suite_label}/core ({len(core_files)} fichiers)", core_files))
-    if gui_files:
-        batches.append((f"{suite_label}/gui ({len(gui_files)} fichiers)", gui_files))
-    return batches
-
-
-def run_unittest_suite(
-    start_dir: str,
-    top_level_dir: str,
-    suite_label: str,
-    test_filter: Optional[List[str]] = None,
-    cov_data_file: Optional[str] = None,
-    cov_sources: Optional[List[str]] = None,
-) -> Tuple[int, int, str]:
-    """Exécute les lots core et gui en parallèle (2 workers max)."""
-    if not os.path.isdir(start_dir):
-        return 0, 0, ""
-    batches = _build_test_batches(start_dir, suite_label)
-    if not batches:
-        return 0, 0, ""
-    effective_top: str = _resolve_discover_top_dir(start_dir, top_level_dir)
-    total_run, failed_count, diag_blocks = 0, 0, []
-    filter_json: str = json.dumps(test_filter or [])
-    sources_json: str = json.dumps(cov_sources or [])
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        futs = {
-            pool.submit(
-                _run_worker_batch, files, effective_top, top_level_dir,
-                lbl, filter_json, cov_data_file or "", sources_json,
-            ): lbl
-            for lbl, files in batches
-        }
-        for done_idx, fut in enumerate(as_completed(futs), start=1):
-            run_c, fail_c, diag = fut.result()
-            with _PRINT_LOCK:
-                print(f"[{done_idx}/{len(batches)}] {futs[fut]}", flush=True)
-            total_run += run_c
-            failed_count += fail_c
-            if diag:
-                diag_blocks.append(diag)
-    return total_run, failed_count, "\n\n".join(diag_blocks)
-
-
-def _select_matching_js_files(js_files: List[str], test_filter: List[str]) -> List[str]:
-    """Filtre les fichiers *.test.js par nom de fichier ou contenu correspondant."""
-    matched: List[str] = []
-    for jf in js_files:
-        base_low: str = os.path.basename(jf).lower()
-        norm_jf: str = jf.replace("\\", "/").lower()
-        if any(
-            tok.lower().endswith(".test.js")
-            and (norm_jf.endswith(tok.replace("\\", "/").lower()) or base_low == os.path.basename(tok).lower())
-            for tok in test_filter
-        ):
-            matched.append(jf)
-            continue
-        try:
-            content: str = Path(jf).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        if any(tok in content for tok in test_filter if not tok.lower().endswith(".test.js")):
-            matched.append(jf)
-    return matched
-
-
-def _build_node_test_cmd(
-    node_bin: str, js_files: List[str], test_filter: Optional[List[str]]
-) -> List[str]:
-    """Construit la commande node --test avec filtre éventuel sur les noms de tests."""
-    cmd: List[str] = [node_bin, "--test"]
-    if test_filter:
-        import re as _re
-        name_tokens: List[str] = [
-            t for t in test_filter if t and not t.lower().endswith(".test.js")
-        ]
-        pattern: str = "|".join(_re.escape(t) for t in name_tokens)
-        if pattern:
-            cmd.extend(["--test-name-pattern", pattern])
-    cmd.extend(js_files)
-    return cmd
-
-
-def run_node_tests(
-    tests_dir: str,
-    suite_label: str,
-    runner_fn: Callable = subprocess.run,
-    v8_cov_dir: Optional[str] = None,
-    test_filter: Optional[List[str]] = None,
-) -> Tuple[int, int, str]:
-    """Exécute les fichiers *.test.js via node --test avec filtrage et couverture V8."""
-    if not os.path.isdir(tests_dir):
-        return 0, 0, ""
-    js_files: List[str] = sorted(
-        os.path.join(tests_dir, f) for f in os.listdir(tests_dir) if f.endswith(".test.js")
-    )
-    if test_filter:
-        js_files = _select_matching_js_files(js_files, test_filter)
-    node_bin: Optional[str] = find_node_binary(Path(tests_dir)) if js_files else None
-    if not node_bin:
-        return 0, 0, ""
-    env = dict(os.environ)
-    if v8_cov_dir:
-        env["NODE_V8_COVERAGE"] = v8_cov_dir
-    cmd: List[str] = _build_node_test_cmd(node_bin, js_files, test_filter)
-    proc = runner_fn(cmd, capture_output=True, text=True, env=env, check=False)
-    output: str = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
-    if proc.returncode != 0:
-        return len(js_files), 1, f"=== ÉCHECS {suite_label} ===\n{output}"
-    return len(js_files), 0, ""
-
-
 __all__ = [
-    "MAX_DIAG_CHARS",
-    "_format_suite_diagnostics",
-    "filter_suite_by_ids",
-    "find_node_binary",
-    "run_node_tests",
-    "run_unittest_suite",
+    "SuiteExecutor", "_format_suite_diagnostics", "filter_suite_by_ids",
+    "run_node_tests", "run_python_suite", "run_unittest_suite",
     "truncate_diagnostic",
 ]
+
+class SuiteExecutor:
+    """Exécuteur unifié de suites de tests Python et Node.js."""
+
+    def __init__(self, project_root: str) -> None:
+        """Initialise l'exécuteur avec la racine du projet testé."""
+        self.project_root: str = os.path.abspath(project_root)
+
+    @staticmethod
+    def _isolated_popen_kwargs() -> Dict[str, Any]:
+        """Retourne les drapeaux Popen isolant les signaux console."""
+        if os.name != "nt":
+            return {"stdin": subprocess.DEVNULL}
+        no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        new_grp = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        return {"stdin": subprocess.DEVNULL, "creationflags": no_win | new_grp}
+
+    @staticmethod
+    def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
+        """Termine le processus worker et toute sa descendance."""
+        if os.name == "nt" and getattr(proc, "pid", None):
+            no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True, timeout=5.0, creationflags=no_win,
+            )
+        else:
+            proc.kill()
+
+    def _stream_worker_process(
+        self, proc: subprocess.Popen[str],
+        progress_cb: Optional[Callable[[str], None]],
+    ) -> Tuple[Dict[str, Any], List[str]]:
+        """Lit stdout du worker isolé et diffuse la progression."""
+        worker_res: Dict[str, Any] = {"total": 0, "failed": 0, "diag": ""}
+        raw_lines: List[str] = []
+        idx: int = 0
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                if line.startswith("__PROGRESS__:"):
+                    idx += 1
+                    t_name: str = line[len("__PROGRESS__:"):].strip()
+                    if progress_cb is not None:
+                        progress_cb(t_name)
+                    else:
+                        print(f"[{idx}] {t_name}", flush=True)
+                elif line.startswith("__WORKER_JSON__:"):
+                    worker_res = json.loads(line[len("__WORKER_JSON__:"):].strip())
+                else:
+                    raw_lines.append(line)
+            proc.wait(timeout=120)
+        finally:
+            if proc.stdout is not None:
+                proc.stdout.close()
+        return worker_res, raw_lines
+    def run_unittest_suite(
+        self, tests_dir: str, top_level_dir: Optional[str] = None,
+        label: str = "python", progress_cb: Optional[Callable[[str], None]] = None,
+        test_ids: Optional[List[str]] = None, cov_data_file: Optional[str] = "",
+        cov_sources: Optional[List[str]] = None,
+        test_files: Optional[List[str]] = None,
+    ) -> Tuple[int, int, str]:
+        """Exécute les tests Python dans un sous-processus isolé."""
+        eff_top: str = os.path.abspath(top_level_dir or self.project_root)
+        target_files: List[str] = [os.path.abspath(f) for f in test_files] if test_files else [
+            os.path.join(tests_dir, f) for f in sorted(os.listdir(tests_dir))
+            if f.startswith("test_") and f.endswith(".py")
+        ]
+        if not target_files:
+            return 0, 0, ""
+        print(f"{label}/core ({len(target_files)} fichiers)", flush=True)
+        cmd: List[str] = [
+            sys.executable, "-u", "-c", WORKER_SCRIPT, json.dumps(target_files),
+            eff_top, self.project_root, label, json.dumps(test_ids or []),
+            cov_data_file or "", json.dumps(cov_sources or []),
+        ]
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "WATCH_CLIPBOARD_SKIP_STOP": "1"}
+        proc = subprocess.Popen(
+            cmd, cwd=self.project_root, env=env, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+            errors="replace", **self._isolated_popen_kwargs(),
+        )
+        try:
+            worker_res, raw_lines = self._stream_worker_process(proc, progress_cb)
+        except Exception as exc:
+            self._kill_process_tree(proc)
+            return 1, 1, f"ÉCHECS {label} (1/1)\nErreur worker isolé : {exc}"
+        diag: str = str(worker_res["diag"]) or "".join(raw_lines)
+        return int(worker_res["total"]), int(worker_res["failed"]), diag
+
+    def _stream_node_process(
+        self, proc: subprocess.Popen[str],
+        progress_cb: Optional[Callable[[str], None]],
+    ) -> str:
+        """Lit la sortie de `node --test` et notifie la progression."""
+        raw_lines: List[str] = []
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                raw_lines.append(line)
+                clean: str = line.strip()
+                if progress_cb is not None and (clean.startswith("✔ ") or clean.startswith("✖ ")):
+                    progress_cb(clean[2:].split(" (", 1)[0].strip())
+            proc.wait(timeout=120)
+        finally:
+            if proc.stdout is not None:
+                proc.stdout.close()
+        return "".join(raw_lines)
+
+    @staticmethod
+    def _parse_node_spec_output(output: str) -> Tuple[int, int]:
+        """Extrait le nombre total et le nombre d'échecs depuis Node."""
+        total, failed = 0, 0
+        for line in output.splitlines():
+            clean: str = line.strip()
+            m_tests = re.match(r"^(?:ℹ\s+)?tests\s+(\d+)$", clean)
+            if m_tests:
+                total = int(m_tests.group(1))
+            m_fail = re.match(r"^(?:ℹ\s+)?fail\s+(\d+)$", clean)
+            if m_fail:
+                failed = int(m_fail.group(1))
+        return total, failed
+    def _launch_node_cmd(
+        self, cmd: List[str], env: Dict[str, str], label: str,
+        progress_cb: Optional[Callable[[str], None]],
+    ) -> Tuple[int, int, str]:
+        """Lance le sous-processus Node.js et analyse sa sortie."""
+        proc: Optional[subprocess.Popen[str]] = None
+        try:
+            proc = subprocess.Popen(
+                cmd, cwd=self.project_root, env=env, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                errors="replace", **self._isolated_popen_kwargs(),
+            )
+            combined: str = self._stream_node_process(proc, progress_cb)
+        except Exception as exc:
+            if proc is not None:
+                self._kill_process_tree(proc)
+            return 1, 1, f"ÉCHECS {label} (1/1)\nErreur exécution Node.js : {exc}"
+        total, failed = self._parse_node_spec_output(combined)
+        if failed == 0 and proc.returncode != 0:
+            failed, total = 1, max(total, 1)
+        if failed == 0:
+            return total, 0, ""
+        return total, failed, f"ÉCHECS {label} ({failed}/{total})\n{combined.strip()}"
+
+    def run_node_suite(
+        self, tests_dir: str, label: str = "node",
+        progress_cb: Optional[Callable[[str], None]] = None,
+        test_name_pattern: Optional[str] = None,
+        node_v8_cov_dir: Optional[str] = "",
+        test_files: Optional[List[str]] = None,
+    ) -> Tuple[int, int, str]:
+        """Exécute les fichiers *.test.js via `node --test`."""
+        if not os.path.isdir(tests_dir):
+            return 0, 0, ""
+        target_files: List[str] = [os.path.abspath(f) for f in test_files] if test_files else [
+            os.path.join(tests_dir, f) for f in sorted(os.listdir(tests_dir)) if f.endswith(".test.js")
+        ]
+        if not target_files:
+            return 0, 0, ""
+        node_bin: str = find_node_binary(Path(self.project_root)) or "node"
+        extra: List[str] = ["--test-name-pattern", test_name_pattern] if test_name_pattern else []
+        cmd: List[str] = [node_bin, "--test", "--test-reporter=spec", *extra, *target_files]
+        env = {**os.environ, "PYTHONUTF8": "1", **({"NODE_V8_COVERAGE": node_v8_cov_dir} if node_v8_cov_dir else {})}
+        return self._launch_node_cmd(cmd, env, label, progress_cb)
+
+def run_unittest_suite(
+    tests_dir: str, top_level_dir: Optional[str] = None, label: str = "python",
+    test_filter: Optional[List[str]] = None, cov_data_file: Optional[str] = "",
+    cov_sources: Optional[List[str]] = None,
+) -> Tuple[int, int, str]:
+    """Exécute la suite unittest dans un worker isolé."""
+    proj_root: str = os.path.abspath(top_level_dir or os.path.dirname(os.path.abspath(tests_dir)))
+    return SuiteExecutor(proj_root).run_unittest_suite(
+        tests_dir, top_level_dir=top_level_dir, label=label,
+        test_ids=test_filter, cov_data_file=cov_data_file, cov_sources=cov_sources,
+    )
+
+def run_python_suite(tests_dir: str, top_level_dir: Optional[str] = None, label: str = "python") -> Tuple[int, int, str]:
+    """Compatibilité ascendante : exécute une suite unittest sans couverture."""
+    return run_unittest_suite(tests_dir, top_level_dir=top_level_dir, label=label)
+
+def _file_matches_filter(filepath: str, tokens: List[str]) -> bool:
+    """Vérifie si le nom ou le contenu d'un fichier JS correspond au filtre."""
+    if any(t in os.path.basename(filepath) for t in tokens):
+        return True
+    with open(filepath, "r", encoding="utf-8", errors="replace") as f_in:
+        content: str = f_in.read()
+    return any(t in content for t in tokens)
+
+def run_node_tests(
+    tests_dir: str, label: str = "node", test_filter: Optional[List[str]] = None,
+    v8_cov_dir: Optional[str] = "", runner_fn: Optional[Callable[..., Any]] = None,
+) -> Tuple[int, int, str]:
+    """Exécute une suite Node.js via SuiteExecutor."""
+    pattern: Optional[str] = "|".join(re.escape(t) for t in test_filter) if test_filter else None
+    if runner_fn is not None:
+        node_bin = find_node_binary(Path(tests_dir).resolve().parent)
+        if not node_bin or not os.path.isdir(tests_dir):
+            return 0, 0, ""
+        files = [os.path.join(tests_dir, f) for f in sorted(os.listdir(tests_dir)) if f.endswith(".test.js")]
+        if test_filter:
+            files = [f for f in files if _file_matches_filter(f, test_filter)]
+        if not files:
+            return 0, 0, ""
+        cmd: List[str] = [node_bin, "--test", *(["--test-name-pattern", pattern] if pattern else []), *files]
+        res = runner_fn(cmd, capture_output=True, text=True)
+        return (len(files), 0, "") if res.returncode == 0 else (len(files), 1, f"ÉCHECS {label}\n{res.stderr}")
+    return SuiteExecutor(os.path.dirname(os.path.abspath(tests_dir))).run_node_suite(
+        tests_dir, label=label, test_name_pattern=pattern, node_v8_cov_dir=v8_cov_dir,
+    )

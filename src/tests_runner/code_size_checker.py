@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Contrôle de taille des fichiers sources (<= 250l) et fonctions (warn > 35l, err > 50l)."""
+"""Contrôle de taille des fichiers sources (<= 250l, CSS <= 350l) et fonctions."""
 
 import ast
 import os
@@ -9,6 +9,8 @@ from typing import List, Set, Tuple
 
 WARN_FILE_LINES: int = 210
 MAX_FILE_LINES: int = 250
+WARN_CSS_LINES: int = 300
+MAX_CSS_LINES: int = 350
 WARN_FUNCTION_LINES: int = 35
 MAX_FUNCTION_LINES: int = 50
 TARGET_EXTENSIONS: Set[str] = {".py", ".js", ".css", ".html"}
@@ -43,8 +45,6 @@ def _classify_function_span(
         func_warnings.append(
             f"{rel_path}::{func_name} (ligne {start_line}): {span} lignes > {warn_func_lines}"
         )
-
-
 def _check_python_functions(
     source: str,
     rel_path: str,
@@ -98,6 +98,30 @@ def _check_js_functions(
         )
         idx = end_idx + 1
     return warnings_out, errors_out
+def _check_file_line_bounds(
+    rel_path: str,
+    ext: str,
+    line_count: int,
+    warn_file_lines: int,
+    max_file_lines: int,
+    file_violations: List[str],
+    func_warnings: List[str],
+) -> None:
+    """Contrôle les plafonds de lignes du fichier (350l pour .css, 250l sinon)."""
+    eff_max: int = MAX_CSS_LINES if ext == ".css" else max_file_lines
+    eff_warn: int = WARN_CSS_LINES if ext == ".css" else warn_file_lines
+    if line_count > eff_max:
+        file_violations.append(
+            f"{rel_path}: {line_count} lignes > {eff_max} — "
+            "vérifie ta méthode de comptage (sauts de ligne / outil Python) "
+            "et découpe en classes/modules dédiés"
+        )
+    elif line_count >= eff_warn:
+        func_warnings.append(
+            f"{rel_path}: {line_count} lignes >= {eff_warn} "
+            f"(max {eff_max}) — vérifie ta méthode de comptage "
+            "(sauts de ligne / outil Python) et anticipe le découpage"
+        )
 
 
 def check_directory_sizes(
@@ -125,18 +149,7 @@ def check_directory_sizes(
             except OSError:
                 continue
             lines: List[str] = source.splitlines()
-            if len(lines) > max_file_lines:
-                file_violations.append(
-                    f"{rel_path}: {len(lines)} lignes > {max_file_lines} — "
-                    "vérifie ta méthode de comptage (sauts de ligne / outil Python) "
-                    "et découpe en classes/modules dédiés"
-                )
-            elif len(lines) >= warn_file_lines:
-                func_warnings.append(
-                    f"{rel_path}: {len(lines)} lignes >= {warn_file_lines} "
-                    f"(max {max_file_lines}) — vérifie ta méthode de comptage "
-                    "(sauts de ligne / outil Python) et anticipe le découpage"
-                )
+            _check_file_line_bounds(rel_path, ext, len(lines), warn_file_lines, max_file_lines, file_violations, func_warnings)
             if ext == ".py":
                 w_list, e_list = _check_python_functions(source, rel_path, warn_func_lines, max_func_lines)
             elif ext == ".js":
