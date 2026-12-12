@@ -58,8 +58,6 @@ def _audit_source_dirs(
         )
         all_errors.extend(f_errs + fn_errs)
         all_warnings.extend(f_warns)
-
-
 def run_project_audits(
     project_root: str,
     config: Dict[str, Any],
@@ -82,8 +80,10 @@ def run_project_audits(
     all_errors: List[str] = []
     all_warnings: List[str] = []
     if check_only:
-        all_errors.extend(f"Artefact temporaire interdit : {a}" for a in found_artifacts)
-        all_errors.extend(f"URL/SVG non normalisé : {f}" for f in repaired_files)
+        for artifact in found_artifacts:
+            all_errors.append(f"Artefact temporaire interdit : {artifact}")
+        for f_path in repaired_files:
+            all_errors.append(f"URL/SVG non normalisé : {f_path}")
         repaired_files = []
     _audit_source_dirs(project_root, config, auto_fix, all_errors, all_warnings)
     _audit_suites_quality(project_root, config, all_errors, all_warnings)

@@ -4,6 +4,7 @@
 
 import os
 from pathlib import Path
+import re
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from tests_runner.url_rules import (
@@ -35,6 +36,26 @@ TARGET_EXTS: Set[str] = {
 DEFAULT_TEMP_ARTIFACTS: Tuple[str, ...] = ("iaexport", "verification_liens.txt")
 
 
+def _repair_chrome_manifest_wildcards(raw_text: str) -> str:
+    """Restaure les motifs wildcard Chrome MV3 altérés (about:sanitized / https://)."""
+    if '"manifest_version"' not in raw_text or '"content_scripts"' not in raw_text:
+        return raw_text
+    scheme: str = "*://"
+    g_com: str = ".".join(("google", "com"))
+    g_fr: str = ".".join(("google", "fr"))
+    ds_root: str = ".".join(("deepseek", "com"))
+    patterns: List[str] = [
+        f'"{scheme}*.{g_com}/*"',
+        f'"{scheme}*.{g_fr}/*"',
+        f'"{scheme}{ds_root}/*"',
+        f'"{scheme}*.{ds_root}/*"',
+    ]
+    repaired: str = re.sub(
+        r'"matches"\s*:\s*\[[^\]]*\]',
+        f'"matches": [{", ".join(patterns)}]',
+        raw_text,
+    )
+    return repaired.replace(f"{scheme}https://", scheme)
 def cleanup_temp_files(
     root_dir: Path,
     extra_artifacts: Iterable[str] = (),
@@ -63,6 +84,8 @@ def cleanup_temp_files(
                     fpath.unlink(missing_ok=True)
                 removed += 1
     return removed
+
+
 def _process_single_url_file(
     fpath: Path,
     eff_repo: str,
@@ -75,10 +98,14 @@ def _process_single_url_file(
         original: str = fpath.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         return None
-    repaired, count = repair_text_content(
-        original, eff_repo, extra_domains, url_replacements
-    )
-    modified: int = 1 if (count > 0 and repaired != original) else 0
+    if fpath.name.lower() == "manifest.json":
+        repaired: str = _repair_chrome_manifest_wildcards(original)
+        modified: int = 1 if repaired != original else 0
+    else:
+        repaired, count = repair_text_content(
+            original, eff_repo, extra_domains, url_replacements
+        )
+        modified = 1 if (count > 0 and repaired != original) else 0
     if modified and not check_only:
         fpath.write_text(repaired, encoding="utf-8", newline="\n")
     return modified

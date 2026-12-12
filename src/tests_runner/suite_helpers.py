@@ -4,9 +4,10 @@
 
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
-from typing import List, Optional, Set
+from typing import Any, Callable, List, Optional, Set, Tuple
 import unittest
 import warnings
 
@@ -56,8 +57,6 @@ def _matches_target_id(full_id: str, targets: Set[str]) -> bool:
         if full_id.endswith(f".{clean_t}") or clean_t.endswith(f".{full_id}"):
             return True
     return False
-
-
 def filter_suite_by_ids(
     suite: unittest.TestSuite, test_ids: List[str]
 ) -> unittest.TestSuite:
@@ -91,13 +90,82 @@ def _format_suite_diagnostics(
             f"{stream_output.strip()}"
         )
     if caught:
-        warn_lines = [
-            f"  - {w.category.__name__}: {w.message} "
-            f"({os.path.basename(w.filename)}:{w.lineno})"
-            for w in caught
-        ]
+        warn_lines: List[str] = []
+        for warn in caught:
+            fname: str = os.path.basename(warn.filename)
+            warn_lines.append(
+                f"  - {warn.category.__name__}: {warn.message} ({fname}:{warn.lineno})"
+            )
         diag_parts.append(
             f"=== WARNINGS {suite_label} ({len(caught)}) ===\n"
             + "\n".join(warn_lines)
         )
     return "\n\n".join(diag_parts)
+
+
+def file_matches_filter(filepath: str, tokens: List[str]) -> bool:
+    """Vérifie si le nom ou le contenu d'un fichier JS correspond au filtre."""
+    base_name: str = os.path.basename(filepath)
+    for tok in tokens:
+        if tok in base_name:
+            return True
+    with open(filepath, "r", encoding="utf-8", errors="replace") as f_in:
+        content: str = f_in.read()
+    for tok in tokens:
+        if tok in content:
+            return True
+    return False
+def run_node_tests_with_runner(
+    tests_dir: str,
+    label: str,
+    test_filter: Optional[List[str]],
+    pattern: Optional[str],
+    runner_fn: Callable[..., Any],
+) -> Tuple[int, int, str]:
+    """Exécute les fichiers *.test.js via une fonction runner injectée."""
+    node_bin = find_node_binary(Path(tests_dir).resolve().parent)
+    if not node_bin or not os.path.isdir(tests_dir):
+        return 0, 0, ""
+    files: List[str] = collect_suite_files(tests_dir, None, "", ".test.js")
+    if test_filter:
+        kept: List[str] = []
+        for f_path in files:
+            if file_matches_filter(f_path, test_filter):
+                kept.append(f_path)
+        files = kept
+    if not files:
+        return 0, 0, ""
+    pat_args: List[str] = ["--test-name-pattern", pattern] if pattern else []
+    cmd: List[str] = [node_bin, "--test", *pat_args, *files]
+    res = runner_fn(cmd, capture_output=True, text=True)
+    if res.returncode == 0:
+        return len(files), 0, ""
+    return len(files), 1, f"ÉCHECS {label}\n{res.stderr}"
+
+
+def build_node_filter_pattern(test_filter: Optional[List[str]]) -> Optional[str]:
+    """Construit la regex --test-name-pattern depuis une liste de jetons."""
+    if not test_filter:
+        return None
+    escaped: List[str] = []
+    for tok in test_filter:
+        escaped.append(re.escape(tok))
+    return "|".join(escaped)
+
+
+def collect_suite_files(
+    tests_dir: str,
+    test_files: Optional[List[str]],
+    prefix: str,
+    suffix: str,
+) -> List[str]:
+    """Liste les fichiers de tests cibles absolus d'un répertoire."""
+    result: List[str] = []
+    if test_files:
+        for item in test_files:
+            result.append(os.path.abspath(item))
+        return result
+    for fname in sorted(os.listdir(tests_dir)):
+        if fname.startswith(prefix) and fname.endswith(suffix):
+            result.append(os.path.join(tests_dir, fname))
+    return result

@@ -14,6 +14,8 @@ SKIP_DIRS: Set[str] = {
 SPDX_LINE: str = "# SPDX-License-Identifier: GPL-3.0-or-later"
 COPYRIGHT_LINE: str = "# Copyright (C) 2026 Utilisateur_A"
 SPDX_MARKER: str = "SPDX-License-Identifier: GPL-3.0-or-later"
+COMP_NODES = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+MAX_COMP_LINE_LEN: int = 88
 
 
 def _collect_docstring_inserts(
@@ -35,9 +37,8 @@ def _collect_docstring_inserts(
                 first_stmt = next(iter(node.body))
                 col: int = getattr(first_stmt, "col_offset", node.col_offset + 4)
                 kind: str = "Classe" if isinstance(node, ast.ClassDef) else "Fonction"
-                inserts.append(
-                    (first_stmt.lineno - 1, f'{" " * col}"""{kind} {node.name}."""')
-                )
+                doc: str = f'{" " * col}"""{kind} {node.name}."""'
+                inserts.append((first_stmt.lineno - 1, doc))
     return inserts
 
 
@@ -62,15 +63,73 @@ def _apply_auto_fix(full_path: str, source: str, require_spdx: bool) -> str:
     with open(full_path, "w", encoding="utf-8", newline="\n") as f_out:
         f_out.write(new_source)
     return new_source
-def _check_compact_python(tree: ast.Module, rel_path: str, violations: List[str]) -> None:
-    """Détecte les instructions multiples ou blocs if/for/while compactés sur une ligne."""
+
+
+def _has_nested_comprehension(node: ast.AST) -> bool:
+    """Indique si une compréhension contient une autre compréhension."""
+    for child in ast.iter_child_nodes(node):
+        for sub in ast.walk(child):
+            if isinstance(sub, COMP_NODES):
+                return True
+    return False
+
+
+def _max_span_line_len(node: ast.AST, lines: List[str]) -> int:
+    """Retourne la longueur maximale des lignes couvertes par node."""
+    start_idx: int = max(getattr(node, "lineno", 1) - 1, 0)
+    end_idx: int = min(getattr(node, "end_lineno", start_idx + 1), len(lines))
+    max_len: int = 0
+    for idx in range(start_idx, end_idx):
+        line_len: int = len(lines[idx])
+        if line_len > max_len:
+            max_len = line_len
+    return max_len
+
+
+def _check_comprehensions(
+    tree: ast.Module, source: str, rel_path: str, violations: List[str]
+) -> None:
+    """Bloque les compréhensions longues, multi-clauses ou imbriquées."""
+    lines: List[str] = source.splitlines()
+    for node in ast.walk(tree):
+        if not isinstance(node, COMP_NODES):
+            continue
+        ln: int = node.lineno
+        total_ifs: int = 0
+        for gen in node.generators:
+            total_ifs += len(gen.ifs)
+        max_len: int = _max_span_line_len(node, lines)
+        if len(node.generators) > 1:
+            violations.append(
+                f"{rel_path} (ligne {ln}): compréhension multi-générateurs interdite"
+            )
+        elif total_ifs > 1:
+            violations.append(
+                f"{rel_path} (ligne {ln}): compréhension avec > 1 filtre if interdite"
+            )
+        elif _has_nested_comprehension(node):
+            violations.append(
+                f"{rel_path} (ligne {ln}): compréhension imbriquée interdite"
+            )
+        elif max_len > MAX_COMP_LINE_LEN:
+            violations.append(
+                f"{rel_path} (ligne {ln}): compréhension > {MAX_COMP_LINE_LEN} car. "
+                f"({max_len} car.)"
+            )
+def _check_compact_python(
+    tree: ast.Module, rel_path: str, violations: List[str]
+) -> None:
+    """Détecte les instructions multiples ou blocs compactés sur une ligne."""
     reported: Set[int] = set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.If, ast.For, ast.AsyncFor, ast.While)) and node.body:
             if node.body[0].lineno == node.lineno and node.lineno not in reported:
                 reported.add(node.lineno)
                 kind: str = type(node).__name__.lower()
-                violations.append(f"{rel_path} (ligne {node.lineno}): bloc '{kind}' compacté sur une seule ligne")
+                violations.append(
+                    f"{rel_path} (ligne {node.lineno}): "
+                    f"bloc '{kind}' compacté sur une seule ligne"
+                )
         for attr in ("body", "orelse", "finalbody"):
             stmts = getattr(node, attr, None)
             if not isinstance(stmts, list) or len(stmts) < 2:
@@ -80,13 +139,18 @@ def _check_compact_python(tree: ast.Module, rel_path: str, violations: List[str]
                 ln: int = getattr(stmt, "lineno", -1)
                 if ln == prev_ln and ln not in reported:
                     reported.add(ln)
-                    violations.append(f"{rel_path} (ligne {ln}): plusieurs instructions compactées sur une seule ligne")
+                    violations.append(
+                        f"{rel_path} (ligne {ln}): "
+                        "plusieurs instructions compactées sur une seule ligne"
+                    )
                 prev_ln = ln
 
 
 def _check_compact_js(source: str, rel_path: str, violations: List[str]) -> None:
     """Détecte les lignes JavaScript compactées (>= 6 instructions ou > 550 car.)."""
-    str_re = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`')
+    str_re = re.compile(
+        r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`'
+    )
     for idx, raw_line in enumerate(source.splitlines(), start=1):
         stripped: str = raw_line.strip()
         if not stripped or stripped.startswith(("//", "/*", "*")):
@@ -96,11 +160,12 @@ def _check_compact_js(source: str, rel_path: str, violations: List[str]) -> None
             continue
         semi_count: int = len(re.findall(r";\s*[A-Za-z_$({]", clean))
         if semi_count >= 6 or len(raw_line) > 550:
-            violations.append(f"{rel_path} (ligne {idx}): ligne JavaScript compactée ({len(raw_line)} car.)")
-
-
+            violations.append(
+                f"{rel_path} (ligne {idx}): "
+                f"ligne JavaScript compactée ({len(raw_line)} car.)"
+            )
 def _audit_python_ast(source: str, rel_path: str, violations: List[str]) -> None:
-    """Vérifie la présence de docstrings et l'absence de lignes compactées."""
+    """Vérifie docstrings, compréhensions et absence de lignes compactées."""
     try:
         tree = ast.parse(source, filename=rel_path)
     except SyntaxError as exc:
@@ -114,6 +179,7 @@ def _audit_python_ast(source: str, rel_path: str, violations: List[str]) -> None
                 violations.append(
                     f"{rel_path}::{node.name} (ligne {node.lineno}): docstring manquante"
                 )
+    _check_comprehensions(tree, source, rel_path, violations)
     _check_compact_python(tree, rel_path, violations)
 
 

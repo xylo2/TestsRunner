@@ -82,14 +82,18 @@ class ClipboardTestRunner:
         blocks: List[str] = []
         run_cnt, fail_cnt, diag = run_unittest_suite(
             tests_dir, top_dir, label,
-            test_filter=active_filter, cov_data_file=cov_data_file, cov_sources=cov_sources,
+            test_filter=active_filter,
+            cov_data_file=cov_data_file,
+            cov_sources=cov_sources,
         )
         if diag:
             blocks.append(diag)
             if fail_warn and fail_cnt == 0 and "=== WARNINGS " in diag:
                 fail_cnt += 1
         js_cnt, js_fail, js_diag = run_node_tests(
-            tests_dir, f"{label} (JS)", v8_cov_dir=v8_cov_dir, test_filter=active_filter
+            tests_dir, f"{label} (JS)",
+            v8_cov_dir=v8_cov_dir,
+            test_filter=active_filter,
         )
         if js_diag:
             blocks.append(js_diag)
@@ -103,7 +107,8 @@ class ClipboardTestRunner:
     ) -> Tuple[int, int, List[str]]:
         """Exécute toutes les suites Python (isolées) et Node.js découvertes."""
         total_tests, total_failed, blocks = 0, 0, []
-        for label, tests_dir, top_dir in discover_project_suites(self.project_root, self.config):
+        suites = discover_project_suites(self.project_root, self.config)
+        for label, tests_dir, top_dir in suites:
             r_cnt, f_cnt, s_blocks = self._run_suite_pair(
                 label, tests_dir, top_dir, v8_cov_dir, cov_data_file, cov_sources
             )
@@ -111,12 +116,16 @@ class ClipboardTestRunner:
             total_failed += f_cnt
             blocks.extend(s_blocks)
         return total_tests, total_failed, blocks
-
-    def _run_with_coverage(self, audit_errors: List[str]) -> Tuple[int, int, List[str]]:
+    def _run_with_coverage(
+        self, audit_errors: List[str]
+    ) -> Tuple[int, int, List[str]]:
         """Exécute les suites isolées sous coverage.py puis fusionne."""
         import coverage  # type: ignore[import-not-found]
         scan_dirs: List[str] = resolve_scan_dirs(self.project_root, self.config)
-        sources: List[str] = [os.path.realpath(d) for d in (scan_dirs or [self.project_root])]
+        raw_sources: List[str] = scan_dirs or [self.project_root]
+        sources: List[str] = []
+        for scan_dir in raw_sources:
+            sources.append(os.path.realpath(scan_dir))
         with tempfile.TemporaryDirectory(prefix="tests_runner_cov_") as cov_dir:
             cov_base: str = os.path.join(cov_dir, ".coverage")
             v8_dir: str = os.path.join(cov_dir, "v8")
@@ -128,13 +137,23 @@ class ClipboardTestRunner:
             cov.combine(data_paths=[cov_dir], strict=False)
             out_cov: str = self.coverage_file or os.path.join(cov_dir, "cov.txt")
             rate: float = build_combined_coverage_report(
-                scan_dirs, self.project_root, None, v8_dir, out_cov, cov_data=cov.get_data()
+                scan_dirs, self.project_root, None, v8_dir,
+                out_cov, cov_data=cov.get_data(),
             )
         if self.coverage_pct_file:
-            Path(self.coverage_pct_file).write_text(f"{rate:.1f}%", encoding="utf-8", newline="\n")
-        if self.min_coverage is not None and not self.failed_tests and rate < self.min_coverage:
-            audit_errors.append(f"Couverture insuffisante : {rate:.1f}% < {self.min_coverage:.1f}%")
+            Path(self.coverage_pct_file).write_text(
+                f"{rate:.1f}%", encoding="utf-8", newline="\n"
+            )
+        if (
+            self.min_coverage is not None
+            and not self.failed_tests
+            and rate < self.min_coverage
+        ):
+            audit_errors.append(
+                f"Couverture insuffisante : {rate:.1f}% < {self.min_coverage:.1f}%"
+            )
         return total_tests, total_failed, blocks
+
     def _emit_and_finish(
         self,
         total_tests: int,
@@ -145,19 +164,26 @@ class ClipboardTestRunner:
     ) -> int:
         """Formate le rapport final, l'enregistre et retourne le code."""
         has_errors: bool = total_failed > 0 or bool(audit_errors)
-        fix_note: str = f" ({len(repaired_files)} fichier(s) URL/SVG réparé(s))" if repaired_files else ""
+        fix_note: str = ""
+        if repaired_files:
+            fix_note = f" ({len(repaired_files)} fichier(s) URL/SVG réparé(s))"
         if has_errors:
-            summary: str = f"ÉCHEC ({total_failed}/{total_tests} tests KO, {len(audit_errors)} erreurs qualité){fix_note}\n\n"
+            summary: str = (
+                f"ÉCHEC ({total_failed}/{total_tests} tests KO, "
+                f"{len(audit_errors)} erreurs qualité){fix_note}\n\n"
+            )
             report: str = truncate_diagnostic(summary + "\n\n".join(blocks))
         else:
-            report = f"SUCCÈS : {total_tests} test(s) exécuté(s), 0 erreur qualité{fix_note}."
+            report = (
+                f"SUCCÈS : {total_tests} test(s) exécuté(s), "
+                f"0 erreur qualité{fix_note}."
+            )
         print(report, flush=True)
         if self.report_file:
             Path(self.report_file).write_text(report, encoding="utf-8", newline="\n")
         if self.use_clipboard and has_errors:
             self.clipboard_fn(report)
         return 1 if has_errors else 0
-
     def run(self) -> int:
         """Exécute le cycle complet et retourne 0 si succès, 1 sinon."""
         if self.skip_audit:
@@ -171,10 +197,18 @@ class ClipboardTestRunner:
         else:
             total_tests, total_failed, blocks = self._execute_suites()
         if audit_errors:
-            blocks.append("=== ERREURS QUALITÉ CODE ===\n" + "\n".join(f"  - {e}" for e in audit_errors))
+            err_lines: List[str] = []
+            for err in audit_errors:
+                err_lines.append(f"  - {err}")
+            blocks.append("=== ERREURS QUALITÉ CODE ===\n" + "\n".join(err_lines))
         if audit_warnings:
-            blocks.append("=== AVERTISSEMENTS TAILLE ===\n" + "\n".join(f"  - {w}" for w in audit_warnings))
-        return self._emit_and_finish(total_tests, total_failed, audit_errors, repaired_files, blocks)
+            warn_lines: List[str] = []
+            for warn in audit_warnings:
+                warn_lines.append(f"  - {warn}")
+            blocks.append("=== AVERTISSEMENTS TAILLE ===\n" + "\n".join(warn_lines))
+        return self._emit_and_finish(
+            total_tests, total_failed, audit_errors, repaired_files, blocks
+        )
 
 
 def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
@@ -183,7 +217,8 @@ def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
     venv_py: Optional[str] = resolve_venv_python(os.path.abspath(project_root))
     if venv_py and not os.environ.get("TESTS_RUNNER_VENV_ACTIVE"):
         env = {**os.environ, "TESTS_RUNNER_VENV_ACTIVE": "1"}
-        return subprocess.run([venv_py, os.path.abspath(sys.argv[0]), *raw_argv], cwd=project_root, env=env, check=False).returncode
+        cmd: List[str] = [venv_py, os.path.abspath(sys.argv[0]), *raw_argv]
+        return subprocess.run(cmd, cwd=project_root, env=env, check=False).returncode
     parser = argparse.ArgumentParser(description="Lanceur de tests et audit qualité IA")
     parser.add_argument("--no-clipboard", action="store_true")
     parser.add_argument("--fix", action="store_true")

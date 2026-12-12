@@ -39,12 +39,16 @@ def _classify_function_span(
     """Classe un dépassement de longueur de fonction en avertissement ou en erreur."""
     if span > max_func_lines:
         func_errors.append(
-            f"{rel_path}::{func_name} (ligne {start_line}): {span} lignes > {max_func_lines}"
+            f"{rel_path}::{func_name} (ligne {start_line}): "
+            f"{span} lignes > {max_func_lines}"
         )
     elif span > warn_func_lines:
         func_warnings.append(
-            f"{rel_path}::{func_name} (ligne {start_line}): {span} lignes > {warn_func_lines}"
+            f"{rel_path}::{func_name} (ligne {start_line}): "
+            f"{span} lignes > {warn_func_lines}"
         )
+
+
 def _check_python_functions(
     source: str,
     rel_path: str,
@@ -82,7 +86,12 @@ def _check_js_functions(
     total: int = len(lines)
     while idx < total:
         match = JS_FUNC_RE.match(lines[idx])
-        func_name: str = next((g for g in match.groups() if g), "") if match else ""
+        func_name: str = ""
+        if match:
+            for grp in match.groups():
+                if grp:
+                    func_name = grp
+                    break
         if not func_name or func_name in JS_CONTROL_KEYWORDS or "{" not in lines[idx]:
             idx += 1
             continue
@@ -98,6 +107,8 @@ def _check_js_functions(
         )
         idx = end_idx + 1
     return warnings_out, errors_out
+
+
 def _check_file_line_bounds(
     rel_path: str,
     ext: str,
@@ -136,10 +147,15 @@ def check_directory_sizes(
     func_warnings: List[str] = []
     func_errors: List[str] = []
     for curr_root, dirs, files in os.walk(top_dir):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        kept_dirs: List[str] = []
+        for d_name in sorted(dirs):
+            if d_name not in SKIP_DIRS and not d_name.startswith("."):
+                kept_dirs.append(d_name)
+        dirs[:] = kept_dirs
         for fname in sorted(files):
             ext: str = os.path.splitext(fname)[1].lower()
-            if ext not in TARGET_EXTENSIONS or fname.startswith("test_") or fname.endswith(".test.js"):
+            is_test: bool = fname.startswith("test_") or fname.endswith(".test.js")
+            if ext not in TARGET_EXTENSIONS or is_test:
                 continue
             full_path: str = os.path.join(curr_root, fname)
             rel_path: str = os.path.relpath(full_path, top_dir).replace("\\", "/")
@@ -149,11 +165,18 @@ def check_directory_sizes(
             except OSError:
                 continue
             lines: List[str] = source.splitlines()
-            _check_file_line_bounds(rel_path, ext, len(lines), warn_file_lines, max_file_lines, file_violations, func_warnings)
+            _check_file_line_bounds(
+                rel_path, ext, len(lines), warn_file_lines,
+                max_file_lines, file_violations, func_warnings,
+            )
             if ext == ".py":
-                w_list, e_list = _check_python_functions(source, rel_path, warn_func_lines, max_func_lines)
+                w_list, e_list = _check_python_functions(
+                    source, rel_path, warn_func_lines, max_func_lines
+                )
             elif ext == ".js":
-                w_list, e_list = _check_js_functions(lines, rel_path, warn_func_lines, max_func_lines)
+                w_list, e_list = _check_js_functions(
+                    lines, rel_path, warn_func_lines, max_func_lines
+                )
             else:
                 w_list, e_list = [], []
             func_warnings.extend(w_list)

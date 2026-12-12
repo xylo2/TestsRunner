@@ -49,9 +49,12 @@ def _ensure_coverage_installed(venv_py: str) -> None:
     )
     if check_res.returncode != 0:
         subprocess.run([venv_py, "-m", "pip", "install", "coverage>=7.0"], check=True)
-def _install_venv_deps(venv_py: str, project_root: str, pyproject: str, req_txt: str) -> None:
-    """Installe les dépendances (y compris [dev]), coverage et tests_runner dans le .venv."""
-    marker: str = os.path.join(os.path.dirname(os.path.dirname(venv_py)), ".deps_installed")
+def _install_venv_deps(
+    venv_py: str, project_root: str, pyproject: str, req_txt: str
+) -> None:
+    """Installe les dépendances (y compris [dev]), coverage et tests_runner."""
+    venv_root: str = os.path.dirname(os.path.dirname(venv_py))
+    marker: str = os.path.join(venv_root, ".deps_installed")
     if os.path.isfile(marker):
         _ensure_coverage_installed(venv_py)
         return
@@ -70,10 +73,15 @@ def _install_venv_deps(venv_py: str, project_root: str, pyproject: str, req_txt:
     if is_pkg:
         subprocess.run([venv_py, "-m", "pip", "install", "-e", project_root], check=True)
         if has_dev:
-            subprocess.run([venv_py, "-m", "pip", "install", "-e", f"{project_root}[dev]"], check=False)
+            subprocess.run(
+                [venv_py, "-m", "pip", "install", "-e", f"{project_root}[dev]"],
+                check=False,
+            )
     if os.path.isfile(req_txt):
         subprocess.run([venv_py, "-m", "pip", "install", "-r", req_txt], check=True)
-    runner_root: str = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    runner_root: str = os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    )
     if os.path.isfile(os.path.join(runner_root, "pyproject.toml")):
         subprocess.run([venv_py, "-m", "pip", "install", "-e", runner_root], check=True)
     _ensure_coverage_installed(venv_py)
@@ -98,9 +106,9 @@ def resolve_venv_python(project_root: str) -> Optional[str]:
         return None
     if os.path.isfile(pyproject) or os.path.isfile(req_txt):
         _install_venv_deps(existing, project_root, pyproject, req_txt)
-    return existing if os.path.normcase(os.path.abspath(existing)) != curr_exe else None
-
-
+    if os.path.normcase(os.path.abspath(existing)) != curr_exe:
+        return existing
+    return None
 def copy_to_clipboard(text: str) -> None:
     """Copie text dans le presse-papier système via tkinter."""
     try:
@@ -119,12 +127,19 @@ def resolve_scan_dirs(project_root: str, config: Dict[str, Any]) -> List[str]:
     """Retourne la liste des répertoires sources à auditer et mesurer."""
     configured = config.get("source_dirs")
     if isinstance(configured, list) and configured:
-        return [os.path.join(project_root, d) for d in configured if os.path.isdir(os.path.join(project_root, d))]
+        dirs_out: List[str] = []
+        for rel_dir in configured:
+            cand: str = os.path.join(project_root, rel_dir)
+            if os.path.isdir(cand):
+                dirs_out.append(cand)
+        return dirs_out
     src_dir: str = os.path.join(project_root, "src")
     return [src_dir] if os.path.isdir(src_dir) else [project_root]
 
 
-def discover_project_suites(project_root: str, config: Dict[str, Any]) -> List[Tuple[str, str, str]]:
+def discover_project_suites(
+    project_root: str, config: Dict[str, Any]
+) -> List[Tuple[str, str, str]]:
     """Retourne la liste (label, tests_dir, top_level_dir) à exécuter."""
     src_dir: str = os.path.join(project_root, "src")
     if os.path.isdir(src_dir) and src_dir not in sys.path:
