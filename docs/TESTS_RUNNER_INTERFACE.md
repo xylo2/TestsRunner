@@ -1,6 +1,6 @@
 # Contrat d'interface — TestsRunner (`tests_runner`)
 
-Librairie partagée d'exécution de tests (Python `unittest` et Node.js `node --test`),
+Librairie partagée d'exécution de tests (Python `unittest`, Node.js `node --test` et E2E),
 d'assainissement d'URLs/artefacts IA, d'audit qualité et de calcul de couverture.
 
 ## Installation et point d'entrée
@@ -15,8 +15,12 @@ Fonctions et classes publiques principales du module `tests_runner` :
 * `ClipboardTestRunner`, `CoverageReporter`, `CoverageRow` :
   orchestration, exécution parallèle isolée (`core` et `gui`), fusion `coverage.py`
   (`config_file=False`) et calcul de couverture.
-* `run_unittest_suite(start_dir, top_level_dir, suite_label, test_filter=None, cov_data_file=None, cov_sources=None)` :
-  exécute les lots `core` et `gui` dans des workers isolés en propageant les sources.
+* `run_unittest_suite(tests_dir, top_level_dir, label, test_filter=None, cov_data_file=None, cov_sources=None, failed_collector=None)` :
+  exécute la suite Python en streaming coloré `[idx/total]` avec pictos `✔`/`✖`/`⚠`.
+* `run_node_tests(tests_dir, label="node", test_filter=None, v8_cov_dir="", runner_fn=None, failed_collector=None)` :
+  exécute les fichiers `*.test.js` avec affichage en direct et collecte des échecs.
+* `ConsoleLogSession`, `strip_ansi`, `run_e2e_suite`, `find_e2e_script` :
+  journalisation brute de la console sans codes ANSI et exécution des suites E2E.
 * Fonctions d'audit et de maintenance : `check_directory_rules`, `check_directory_sizes`,
   `repair_project_urls`, `cleanup_temp_files`, `parse_failed_tests_arg`.
 
@@ -29,6 +33,10 @@ Le lanceur expose les options en ligne de commande suivantes :
   seule l'absence d'URLs/SVG non normalisés ou d'artefacts temporaires (sans lancer les tests).
 * `--skip-audit` : exécute uniquement les suites de tests et la couverture en ignorant
   les audits statiques préalables (utile pour les matrices OS/Python en CI).
+* `--e2e` / `--e2e-strict` : lance `run_e2e_chromium.py` (racine ou `tools/`) après
+  réussite des suites Python et Node.js (en mode strict, un environnement absent échoue).
+* `--console-log-file <path>` : duplique l'intégralité de `stdout` dans un fichier texte
+  UTF-8 nettoyé des séquences d'échappement ANSI.
 * `--min-coverage <float>` : fixe le taux minimal de couverture exigé (ex. `85`).
 * `--no-clipboard`, `--report-file <path>`, `--coverage-file <path>`,
   `--coverage-pct-file <path>`, `--failed-tests <ids>` : options d'intégration

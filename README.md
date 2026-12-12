@@ -15,8 +15,12 @@ aux workflows assistés par IA et la mesure de couverture sur plusieurs projets.
   * Normalisation des domaines canoniques extensible par projet.
   * Purge automatique des artefacts temporaires (`iaexport`,
     `verification_liens.txt` et fichiers configurés).
-* **Exécution multi-langages** : découverte et lancement automatique des
-  suites Python (`unittest`) et JavaScript (`node --test`).
+* **Exécution multi-langages & E2E** : découverte et lancement automatique
+  des suites Python (`unittest`), JavaScript (`node --test`) et E2E
+  (`run_e2e_chromium.py` via `--e2e` ou `--e2e-strict`).
+* **Affichage unifié & journalisation console** : streaming en direct
+  `[idx/total]` coloré (`✔`/`✖`/`⚠`), récapitulatif final commun des
+  échecs et duplication brute sans codes ANSI via `--console-log-file`.
 * **Relance ciblée** : filtrage rapide des seuls tests en échec via
   `--failed-tests`.
 * **Audit qualité statique (AST & regex)** :
@@ -36,15 +40,15 @@ aux workflows assistés par IA et la mesure de couverture sur plusieurs projets.
 
 ### Mode développement local (recommandé pour vos projets frères)
 
-```powershell
+~~~powershell
 pip install -e c:\git\TestsRunner
-```
+~~~
 
 ### Depuis GitHub (dépôt `xylo2/TestsRunner`)
 
-```powershell
+~~~powershell
 pip install git+https://github.com/xylo2/TestsRunner.git
-```
+~~~
 
 ---
 
@@ -52,13 +56,12 @@ pip install git+https://github.com/xylo2/TestsRunner.git
 
 ### 1. En ligne de commande
 
-```powershell
-run-tests-clip --no-clipboard --report-file rapport.txt --coverage-file cov.txt
-```
-
+~~~powershell
+run-tests-clip --no-clipboard --report-file rapport.txt --coverage-file cov.txt --console-log-file console.log
+~~~
 ### 2. Via le point d'entrée d'un projet (`tools/run_tests_clip.py`)
 
-```python
+~~~python
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
 """Point d'entrée du lanceur de tests déléguant à tests_runner."""
@@ -70,11 +73,11 @@ from tests_runner import run_cli
 if __name__ == "__main__":
     root: str = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     sys.exit(run_cli(project_root=root, argv=sys.argv[1:]))
-```
+~~~
 
 ### 3. Configuration par projet (`pyproject.toml`)
 
-```toml
+~~~toml
 [tool.tests-runner]
 source_dirs = ["src"]
 suites = ["watch_clipboard", "export", "ChromeAI"]
@@ -89,13 +92,13 @@ temp_artifacts = ["rapport_temp.txt"]
 
 [tool.tests-runner.canonical_domains]
 "mon-domaine.fr" = "www.mon-domaine.fr"
-```
+~~~
 
 ---
 
 ## Documentation complémentaire
 
-* [Description fonctionnelle détaillée](docs/DESCRIPTION_FONCTIONNELLE.md)
+* [Description fonctionnelle détaillée](docs/DESCRIPTION_FONCTIONNELLES.md)
 * [Contrat d'interface technique](docs/TESTS_RUNNER_INTERFACE.md)
 
 ## Licence
