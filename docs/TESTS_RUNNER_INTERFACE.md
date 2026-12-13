@@ -28,7 +28,7 @@ Fonctions et classes publiques principales du module `tests_runner` :
 * `ConsoleLogSession`, `strip_ansi`, `run_e2e_suite`, `find_e2e_script` :
   journalisation brute de la console sans codes ANSI et exécution des suites E2E.
 * Fonctions d'audit et de maintenance : `check_directory_rules`, `check_directory_sizes`,
-  `repair_project_urls`, `cleanup_temp_files`, `parse_failed_tests_arg`.
+  `repair_project_urls`, `cleanup_temp_files`, `parse_failed_tests_arg`, `format_stage_line`.
   Règles par extension : SPDX et docstrings/commentaires obligatoires sur `.py` (hors
   `__init__.py`) et `.js`, triples backticks bloqués sur `.py`/`.js`/`.css`/`.html`,
   compacité stricte sur `.py` et `.js` (`>= 2` instructions ou `> 120` car. hors chaînes),
@@ -46,10 +46,11 @@ Le lanceur expose les options en ligne de commande suivantes :
 * `--e2e` / `--e2e-strict` : lance `run_e2e_chromium.py` (racine ou `tools/`) après
   réussite des suites Python et Node.js (en mode strict, un environnement absent échoue).
 * `--console-log-file <path>` : résout `<path>` depuis le dossier appelant, duplique
-  `stdout` sans codes ANSI (flush immédiat) et génère `<stem>.summary.log` (stacktraces
-  KO intégrales et erreurs qualité regroupées en cas d'échec, dont les erreurs de taille
-  séparées en `Fonctions trop longues :` et `Fichiers trop longs (...) :` ; section
-  `=== AVERTISSEMENTS TAILLE ===` masquée en cas d'échec et affichée uniquement en succès).
+  `stdout` sans codes ANSI (flush immédiat) et génère `<stem>.summary.log` (ainsi que le
+  bilan console et `--report-file`) avec l'état par dossier (`ok`, `non exécutés`, `ko` +
+  détail) des étapes syntaxe `.py`, tests Python, syntaxe Node, tests Node et E2E, suivi
+  des erreurs qualité (sans `stdout` brut des tests réussis) ou des avertissements de
+  taille uniquement en cas de succès.
 * `--min-coverage <float>` : fixe le taux minimal de couverture exigé (ex. `85`).
 * `--no-clipboard`, `--report-file <path>`, `--coverage-file <path>`,
   `--coverage-pct-file <path>`, `--failed-tests <ids>` : options d'intégration

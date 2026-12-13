@@ -12,9 +12,11 @@ from tests_runner.diagnostic_compact import (
     append_audit_blocks,
     build_ai_log_path,
     emit_runner_report,
+    format_stage_line,
     group_quality_lines,
     write_ai_log,
 )
+
 
 class TestDiagnosticCompact(unittest.TestCase):
     """Vérifie le regroupement qualité et l'export .summary.log."""
@@ -70,9 +72,9 @@ class TestDiagnosticCompact(unittest.TestCase):
             )
         txt_ok = out_ok.getvalue()
         self.assertEqual(rc_ok, 0)
-        self.assertIn("Fonctions trop longues :", txt_ok)
+        self.assertIn("Fonctions à surveiller (warning > 35 lignes, max 50) :", txt_ok)
         self.assertIn("tests_runner/cli_args.py::run_suites (36 lignes)", txt_ok)
-        self.assertIn("Fichiers trop longs (vérifie ta méthode de comptage", txt_ok)
+        self.assertIn("Fichiers à surveiller (warning >= 210 lignes, max 250) :", txt_ok)
         self.assertIn("tests_runner/code_rules.py (216 lignes)", txt_ok)
         blocks_ko: list[str] = []
         append_audit_blocks(["err.py: SPDX manquant"], sample_warns, blocks_ko)
@@ -98,9 +100,38 @@ class TestDiagnosticCompact(unittest.TestCase):
         rendered: str = "\n\n".join(blocks)
         self.assertIn("=== ERREURS QUALITÉ CODE ===", rendered)
         self.assertIn("  - err.py: SPDX manquant", rendered)
-        self.assertIn("Fonctions trop longues :\n  - panel.js::open (77 lignes)", rendered)
-        self.assertIn("Fichiers trop longs (vérifie ta méthode de comptage", rendered)
+        self.assertIn(
+            "Fonctions trop longues (erreur > 50 lignes) :\n  - panel.js::open (77 lignes)",
+            rendered,
+        )
+        self.assertIn("Fichiers trop longs (erreur > 250 lignes — vérifie ta méthode", rendered)
         self.assertIn("  - big.js (277 lignes)", rendered)
+
+    def test_stage_lines_rendered_in_summary_report_and_stdout(self) -> None:
+        """Inclut le statut par dossier dans stdout, report et summary.log."""
+        stages = [
+            format_stage_line("tests sur la syntaxe des fichiers .py (app)", "ok"),
+            format_stage_line("tests python (app)", "ok"),
+            format_stage_line("tests sur la syntaxe node (app)", "non exécutés"),
+            format_stage_line("tests node (app)", "non exécutés"),
+            format_stage_line("tests e2e", "ko", "AssertionError: titre"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            con_log = Path(tmp, "tools_console.log")
+            rep_log = Path(tmp, "report.txt")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = emit_runner_report(
+                    2, 1, [], [], [], "", str(con_log), str(rep_log),
+                    False, lambda _: None, lambda t: t, stage_lines=stages,
+                )
+            self.assertEqual(rc, 1)
+            sum_txt = build_ai_log_path(str(con_log)).read_text(encoding="utf-8")
+            for target in (buf.getvalue(), rep_log.read_text(encoding="utf-8"), sum_txt):
+                self.assertIn("tests sur la syntaxe des fichiers .py (app) : ok", target)
+                self.assertIn("tests python (app) : ok", target)
+                self.assertIn("tests node (app) : non exécutés", target)
+                self.assertIn("tests e2e : ko\n  AssertionError: titre", target)
 
 if __name__ == "__main__":
     unittest.main()

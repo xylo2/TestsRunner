@@ -56,12 +56,17 @@ ou la racine du projet) en excluant les dossiers de tests :
   * *Avertissement* si une fonction `.py` ou `.js` dépasse
     `warn_function_lines` (35), et *erreur bloquante* au-delà de
     `max_function_lines` (50).
-  * *Restitution ciblée des dépassements de taille* : la section
-    `=== AVERTISSEMENTS TAILLE ===` est masquée en cas d'échec (tests KO ou
-    erreurs qualité bloquantes) et affichée uniquement en cas de succès dans la
-    console, le rapport fichier et `<stem>.summary.log` ; les erreurs de taille
-    (`> 250` / `> 50` lignes) sont également séparées en sous-sections
-    `Fonctions trop longues :` et `Fichiers trop longs (...) :` dans
+  * *Synthèse par étape & restitution ciblée* : le bilan émis dans la console
+    (en complément du streaming détaillé), `--report-file` et
+    `<stem>.summary.log` affiche par dossier l'état (`ok`, `non exécutés` ou
+    `ko` avec détail) des contrôles de syntaxe `.py`, tests Python, syntaxe
+    Node, tests Node et tests E2E, sans inclure le `stdout` brut des tests
+    réussis. La section `=== AVERTISSEMENTS TAILLE ===` est masquée en cas
+    d'échec et affichée uniquement en succès avec les sous-titres
+    `Fonctions à surveiller (warning > 35 lignes, max 50) :` et
+    `Fichiers à surveiller (warning >= 210 lignes, max 250) :` ; les erreurs
+    bloquantes sont séparées en `Fonctions trop longues (erreur > 50 lignes) :`
+    et `Fichiers trop longs (erreur > 250 lignes — ...) :` dans
     `=== ERREURS QUALITÉ CODE ===`.
 
 ### 2.3. Contrôle syntaxique préalable et exécution des tests (`syntax_checker`, `env_discovery` & `suite_executor`)

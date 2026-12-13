@@ -51,7 +51,6 @@ class SuiteExecutor:
         no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         new_grp = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
         return {"stdin": subprocess.DEVNULL, "creationflags": no_win | new_grp}
-
     @staticmethod
     def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
         """Termine le processus worker et toute sa descendance."""
@@ -63,6 +62,7 @@ class SuiteExecutor:
             )
         else:
             proc.kill()
+
     def _stream_worker_process(
         self, proc: subprocess.Popen[str],
         progress_cb: Optional[Callable[[str], None]],
@@ -100,7 +100,6 @@ class SuiteExecutor:
             if proc.stdout is not None:
                 proc.stdout.close()
         return worker_res, raw_lines
-
     def run_unittest_suite(
         self, tests_dir: str, top_level_dir: Optional[str] = None,
         label: str = "python",
@@ -138,9 +137,10 @@ class SuiteExecutor:
         except Exception as exc:
             self._kill_process_tree(proc)
             return 1, 1, f"ÉCHECS {label} (1/1)\nErreur worker isolé : {exc}"
-        diag = str(worker_res["diag"]) or "".join(raw_lines)
+        diag: str = str(worker_res.get("diag", ""))
+        if not diag and (int(worker_res.get("failed", 0)) > 0 or proc.returncode != 0):
+            diag = "".join(raw_lines)
         return int(worker_res["total"]), int(worker_res["failed"]), diag
-
     def _stream_node_process(
         self, proc: subprocess.Popen[str],
         progress_cb: Optional[Callable[[str], None]], label: str,
