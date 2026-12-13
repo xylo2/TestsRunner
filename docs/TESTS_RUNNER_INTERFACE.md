@@ -19,6 +19,12 @@ Fonctions et classes publiques principales du module `tests_runner` :
   exécute la suite Python en streaming coloré `[idx/total]` avec pictos `✔`/`✖`/`⚠`.
 * `run_node_tests(tests_dir, label="node", test_filter=None, v8_cov_dir="", runner_fn=None, failed_collector=None)` :
   exécute les fichiers `*.test.js` avec affichage en direct et collecte des échecs.
+* Contrôle syntaxique préalable bloquant (`tests_runner.syntax_checker`, réexporté dans `tests_runner`) :
+  `check_python_syntax(scan_dirs, base_dir) -> Tuple[int, List[str]]` (`ast.parse`),
+  `check_node_syntax(scan_dirs, base_dir, node_bin=None) -> Tuple[int, List[str]]`
+  (`node --check`, timeout `15.0` s) et `has_node_test_files(tests_dir) -> bool`.
+  Exécuté avant chaque suite Python et Node.js (y compris avec `--skip-audit`) : en cas
+  d'erreur syntaxique, la suite concernée n'est pas lancée et retourne en échec.
 * `ConsoleLogSession`, `strip_ansi`, `run_e2e_suite`, `find_e2e_script` :
   journalisation brute de la console sans codes ANSI et exécution des suites E2E.
 * Fonctions d'audit et de maintenance : `check_directory_rules`, `check_directory_sizes`,
@@ -41,7 +47,9 @@ Le lanceur expose les options en ligne de commande suivantes :
   réussite des suites Python et Node.js (en mode strict, un environnement absent échoue).
 * `--console-log-file <path>` : résout `<path>` depuis le dossier appelant, duplique
   `stdout` sans codes ANSI (flush immédiat) et génère `<stem>.summary.log` (stacktraces
-  KO intégrales et anomalies qualité regroupées par fichier et motif).
+  KO intégrales et erreurs qualité regroupées en cas d'échec, dont les erreurs de taille
+  séparées en `Fonctions trop longues :` et `Fichiers trop longs (...) :` ; section
+  `=== AVERTISSEMENTS TAILLE ===` masquée en cas d'échec et affichée uniquement en succès).
 * `--min-coverage <float>` : fixe le taux minimal de couverture exigé (ex. `85`).
 * `--no-clipboard`, `--report-file <path>`, `--coverage-file <path>`,
   `--coverage-pct-file <path>`, `--failed-tests <ids>` : options d'intégration

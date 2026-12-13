@@ -23,7 +23,9 @@ JS_FUNC_RE = re.compile(
     r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>|"
     r"([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*\{)"
 )
-JS_CONTROL_KEYWORDS: Set[str] = {"if", "for", "while", "switch", "catch", "constructor"}
+JS_CONTROL_KEYWORDS: Set[str] = {
+    "if", "for", "while", "switch", "catch", "constructor",
+}
 
 
 def _classify_function_span(
@@ -36,7 +38,7 @@ def _classify_function_span(
     func_warnings: List[str],
     func_errors: List[str],
 ) -> None:
-    """Classe un dépassement de longueur de fonction en avertissement ou en erreur."""
+    """Classe un dépassement de longueur de fonction en warning ou erreur."""
     if span > max_func_lines:
         func_errors.append(
             f"{rel_path}::{func_name} (ligne {start_line}): "
@@ -47,6 +49,8 @@ def _classify_function_span(
             f"{rel_path}::{func_name} (ligne {start_line}): "
             f"{span} lignes > {warn_func_lines}"
         )
+
+
 def _check_python_functions(
     source: str,
     rel_path: str,
@@ -109,6 +113,8 @@ def _check_js_functions(
         )
         idx = end_idx + 1
     return warnings_out, errors_out
+
+
 def _check_file_line_bounds(
     rel_path: str,
     ext: str,
@@ -124,16 +130,10 @@ def _check_file_line_bounds(
     eff_max: int = MAX_CSS_LINES if ext == ".css" else max_file_lines
     eff_warn: int = WARN_CSS_LINES if ext == ".css" else warn_file_lines
     if line_count > eff_max:
-        file_violations.append(
-            f"{rel_path}: {line_count} lignes > {eff_max} — "
-            "vérifie ta méthode de comptage (sauts de ligne / outil Python) "
-            "et découpe en classes/modules dédiés"
-        )
+        file_violations.append(f"{rel_path}: {line_count} lignes > {eff_max}")
     elif line_count >= eff_warn:
         func_warnings.append(
-            f"{rel_path}: {line_count} lignes >= {eff_warn} "
-            f"(max {eff_max}) — vérifie ta méthode de comptage "
-            "(sauts de ligne / outil Python) et anticipe le découpage"
+            f"{rel_path}: {line_count} lignes >= {eff_warn} (max {eff_max})"
         )
 
 

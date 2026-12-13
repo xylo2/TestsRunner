@@ -2,16 +2,19 @@
 # Copyright (C) 2026 Utilisateur_A
 """Tests unitaires pour diagnostic_compact et <stem>.summary.log."""
 
+from contextlib import redirect_stdout
+import io
 from pathlib import Path
 import tempfile
 import unittest
 
 from tests_runner.diagnostic_compact import (
+    append_audit_blocks,
     build_ai_log_path,
+    emit_runner_report,
     group_quality_lines,
     write_ai_log,
 )
-
 
 class TestDiagnosticCompact(unittest.TestCase):
     """Vérifie le regroupement qualité et l'export .summary.log."""
@@ -21,8 +24,8 @@ class TestDiagnosticCompact(unittest.TestCase):
         raw = [
             "token_budget.js (ligne 179): ligne JavaScript compactée (132 car.)",
             "token_budget.js (ligne 182): ligne JavaScript compactée (166 car.)",
-            "watcher_start_dialog.js::clearBar (ligne 82): commentaire de fonction manquant",
-            "watcher_start_dialog.js::onKey (ligne 83): commentaire de fonction manquant",
+            "watcher_start_dialog.js::clearBar (ligne 82): commentaire manquant",
+            "watcher_start_dialog.js::onKey (ligne 83): commentaire manquant",
             "Message libre sans motif",
         ]
         grouped = group_quality_lines(raw)
@@ -33,7 +36,7 @@ class TestDiagnosticCompact(unittest.TestCase):
         )
         self.assertEqual(
             grouped[1],
-            "watcher_start_dialog.js: commentaire de fonction manquant (2) [clearBar:82, onKey:83]",
+            "watcher_start_dialog.js: commentaire manquant (2) [clearBar:82, onKey:83]",
         )
         self.assertEqual(grouped[2], "Message libre sans motif")
 
@@ -51,7 +54,53 @@ class TestDiagnosticCompact(unittest.TestCase):
             content = written.read_text(encoding="utf-8")
             self.assertIn("ÉCHEC (1/10 tests KO)", content)
             self.assertEqual(content.count("  at frame"), 600)
+    def test_size_warnings_shown_on_success_and_hidden_on_failure(self) -> None:
+        """Affiche fonctions et fichiers en succès et les masque en échec."""
+        sample_warns = [
+            "tests_runner/cli_args.py::run_suites (ligne 33): 36 lignes > 35",
+            "tests_runner/code_rules.py: 216 lignes >= 210 (max 250)",
+        ]
+        blocks_ok: list[str] = []
+        append_audit_blocks([], sample_warns, blocks_ok)
+        out_ok = io.StringIO()
+        with redirect_stdout(out_ok):
+            rc_ok = emit_runner_report(
+                5, 0, [], [], blocks_ok, "", None, None,
+                False, lambda _: None, lambda t: t,
+            )
+        txt_ok = out_ok.getvalue()
+        self.assertEqual(rc_ok, 0)
+        self.assertIn("Fonctions trop longues :", txt_ok)
+        self.assertIn("tests_runner/cli_args.py::run_suites (36 lignes)", txt_ok)
+        self.assertIn("Fichiers trop longs (vérifie ta méthode de comptage", txt_ok)
+        self.assertIn("tests_runner/code_rules.py (216 lignes)", txt_ok)
+        blocks_ko: list[str] = []
+        append_audit_blocks(["err.py: SPDX manquant"], sample_warns, blocks_ko)
+        out_ko = io.StringIO()
+        with redirect_stdout(out_ko):
+            rc_ko = emit_runner_report(
+                5, 1, ["err.py: SPDX manquant"], [], blocks_ko, "", None, None,
+                False, lambda _: None, lambda t: t,
+            )
+        self.assertEqual(rc_ko, 1)
+        self.assertNotIn("AVERTISSEMENTS TAILLE", out_ko.getvalue())
+        self.assertIn("ERREURS QUALITÉ CODE", out_ko.getvalue())
 
+    def test_size_errors_grouped_into_functions_and_files(self) -> None:
+        """Sépare les erreurs > 250 et > 50 lignes en sous-sections."""
+        sample_errs = [
+            "err.py: SPDX manquant",
+            "big.js: 277 lignes > 250",
+            "panel.js::open (ligne 123): 77 lignes > 50",
+        ]
+        blocks: list[str] = []
+        append_audit_blocks(sample_errs, [], blocks)
+        rendered: str = "\n\n".join(blocks)
+        self.assertIn("=== ERREURS QUALITÉ CODE ===", rendered)
+        self.assertIn("  - err.py: SPDX manquant", rendered)
+        self.assertIn("Fonctions trop longues :\n  - panel.js::open (77 lignes)", rendered)
+        self.assertIn("Fichiers trop longs (vérifie ta méthode de comptage", rendered)
+        self.assertIn("  - big.js (277 lignes)", rendered)
 
 if __name__ == "__main__":
     unittest.main()

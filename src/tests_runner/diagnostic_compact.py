@@ -11,13 +11,55 @@ _ISSUE_RE = re.compile(
     r"^(?P<head>[^:(]+?)(?:::(?P<sym>[^\s(]+))?\s*"
     r"(?:\(ligne\s+(?P<ln>\d+)\))?:\s*(?P<msg>.+)$"
 )
-
+_SIZE_WARN_PREFIX: str = "=== AVERTISSEMENTS TAILLE ==="
+_FILE_COUNT_HINT: str = (
+    "vérifie ta méthode de comptage : sauts de ligne / outil Python"
+)
+_COUNT_RE = re.compile(r"^(?P<cnt>\d+)\s+lignes\b")
 
 def _normalize_reason(msg: str) -> str:
     """Unifie les variantes numériques (caractères) d'un motif qualité."""
     return re.sub(r"\(\d+\s+car\.\)", "(> max car.)", msg.strip())
 
+def _split_size_items(
+    items: List[str],
+) -> Tuple[List[str], List[str], List[str]]:
+    """Classe items en (fonctions, fichiers, autres) pour la taille."""
+    func_items: List[str] = []
+    file_items: List[str] = []
+    other_items: List[str] = []
+    for raw in items:
+        clean: str = raw.strip()
+        match = _ISSUE_RE.match(clean)
+        if not match:
+            other_items.append(clean)
+            continue
+        head: str = match.group("head").strip()
+        sym: str = match.group("sym") or ""
+        cnt_match = _COUNT_RE.match(match.group("msg").strip())
+        if not cnt_match:
+            other_items.append(clean)
+            continue
+        label: str = f"{cnt_match.group('cnt')} lignes"
+        if sym:
+            func_items.append(f"{head}::{sym} ({label})")
+        else:
+            file_items.append(f"{head} ({label})")
+    return func_items, file_items, other_items
 
+def _render_size_sections(
+    func_items: List[str], file_items: List[str], indent: str = "  - "
+) -> List[str]:
+    """Formate les sous-blocs Fonctions et Fichiers trop longs."""
+    parts: List[str] = []
+    if func_items:
+        lines_fn = [f"{indent}{item}" for item in func_items]
+        parts.append("Fonctions trop longues :\n" + "\n".join(lines_fn))
+    if file_items:
+        hdr_f: str = f"Fichiers trop longs ({_FILE_COUNT_HINT}) :"
+        lines_f = [f"{indent}{item}" for item in file_items]
+        parts.append(hdr_f + "\n" + "\n".join(lines_f))
+    return parts
 def group_quality_lines(items: List[str]) -> List[str]:
     """Regroupe les anomalies par (fichier, motif) avec lignes triées."""
     grouped: Dict[Tuple[str, str], List[str]] = {}
@@ -46,12 +88,19 @@ def group_quality_lines(items: List[str]) -> List[str]:
     lines.extend(passthrough)
     return lines
 
+def _format_size_warning_block(audit_warnings: List[str]) -> str:
+    """Sépare les avertissements de taille en fonctions et fichiers."""
+    func_items, file_items, other_items = _split_size_items(audit_warnings)
+    sections: List[str] = [_SIZE_WARN_PREFIX]
+    sections.extend(_render_size_sections(func_items, file_items))
+    for item in other_items:
+        sections.append(f"  - {item}")
+    return "\n\n".join(sections)
 
 def build_ai_log_path(console_log_path: str) -> Path:
     """Retourne <stem>.summary.log à côté du fichier console_log_path."""
     src = Path(console_log_path)
     return src.with_name(f"{src.stem}.summary.log")
-
 
 def write_ai_log(
     console_log_path: str, summary: str, blocks: List[str]
@@ -69,15 +118,15 @@ def append_audit_blocks(
 ) -> None:
     """Ajoute les sections qualité et taille regroupées aux blocs."""
     if audit_errors:
-        err_lines = [f"  - {item}" for item in group_quality_lines(audit_errors)]
-        blocks.append("=== ERREURS QUALITÉ CODE ===\n" + "\n".join(err_lines))
+        fn_errs, file_errs, other_errs = _split_size_items(audit_errors)
+        parts: List[str] = []
+        if other_errs:
+            grouped = [f"  - {it}" for it in group_quality_lines(other_errs)]
+            parts.append("\n".join(grouped))
+        parts.extend(_render_size_sections(fn_errs, file_errs))
+        blocks.append("=== ERREURS QUALITÉ CODE ===\n" + "\n\n".join(parts))
     if audit_warnings:
-        warn_lines = [
-            f"  - {item}" for item in group_quality_lines(audit_warnings)
-        ]
-        hdr_w = "=== AVERTISSEMENTS TAILLE ===\n"
-        blocks.append(hdr_w + "\n".join(warn_lines))
-
+        blocks.append(_format_size_warning_block(audit_warnings))
 
 def emit_runner_report(
     total_tests: int,
@@ -99,26 +148,31 @@ def emit_runner_report(
     cnt = len(repaired_files)
     fix_note = f" ({cnt} fichier(s) URL/SVG réparé(s))" if cnt else ""
     if has_errors:
+        visible_blocks = [
+            b for b in blocks if not b.startswith(_SIZE_WARN_PREFIX)
+        ]
         summary = (
             f"ÉCHEC ({total_failed}/{total_tests} tests KO, "
             f"{len(audit_errors)} erreurs qualité){fix_note}\n\n"
         )
-        report = truncate_fn(summary + "\n\n".join(blocks))
+        report = truncate_fn(summary + "\n\n".join(visible_blocks))
     else:
+        visible_blocks = [
+            b for b in blocks if b.startswith(_SIZE_WARN_PREFIX)
+        ]
         summary = (
             f"SUCCÈS : {total_tests} test(s) exécuté(s), "
             f"0 erreur qualité{fix_note}."
         )
-        report = summary
+        report = "\n\n".join([summary, *visible_blocks])
     if console_log_file:
-        write_ai_log(console_log_file, summary, blocks)
+        write_ai_log(console_log_file, summary, visible_blocks)
     print(report, flush=True)
     if report_file:
         Path(report_file).write_text(report, encoding="utf-8", newline="\n")
     if use_clipboard and has_errors:
         clipboard_fn(report)
     return 1 if has_errors else 0
-
 
 def resolve_caller_log_path(raw_path: Optional[str]) -> Optional[str]:
     """Résout un chemin de log relatif depuis le dossier appelant."""

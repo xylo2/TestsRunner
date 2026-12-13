@@ -56,8 +56,22 @@ ou la racine du projet) en excluant les dossiers de tests :
   * *Avertissement* si une fonction `.py` ou `.js` dépasse
     `warn_function_lines` (35), et *erreur bloquante* au-delà de
     `max_function_lines` (50).
+  * *Restitution ciblée des dépassements de taille* : la section
+    `=== AVERTISSEMENTS TAILLE ===` est masquée en cas d'échec (tests KO ou
+    erreurs qualité bloquantes) et affichée uniquement en cas de succès dans la
+    console, le rapport fichier et `<stem>.summary.log` ; les erreurs de taille
+    (`> 250` / `> 50` lignes) sont également séparées en sous-sections
+    `Fonctions trop longues :` et `Fichiers trop longs (...) :` dans
+    `=== ERREURS QUALITÉ CODE ===`.
 
-### 2.3. Découverte et exécution parallèle des tests (`env_discovery` & `suite_executor`)
+### 2.3. Contrôle syntaxique préalable et exécution des tests (`syntax_checker`, `env_discovery` & `suite_executor`)
+* **Garde-fou syntaxique bloquant (actif même avec `--skip-audit`)** :
+  * *Python* : analyse chaque fichier `.py` des dossiers sources et de la suite
+    via `ast.parse` sans exécuter le code ; en cas d'erreur, la suite Python
+    n'est pas lancée et retourne immédiatement en échec.
+  * *Node.js* : si la suite contient des fichiers `*.test.js`, valide chaque
+    fichier `.js` des sources et de la suite via `node --check` (timeout
+    `15.0` s) ; en cas d'échec, la suite Node.js n'est pas lancée.
 * **Bascule d'environnement** : relance automatiquement via l'exécutable
   `.venv` / `venv` du projet (ou de son répertoire parent) s'il n'est pas
   déjà actif, et localise `node` dans `.venv` ou le `PATH`.

@@ -24,10 +24,17 @@ from tests_runner.e2e_runner import run_e2e_suite
 from tests_runner.env_discovery import (
     copy_to_clipboard,
     discover_project_suites,
+    resolve_scan_dirs,
     resolve_venv_python,
 )
 from tests_runner.suite_delegates import run_node_tests, run_unittest_suite
 from tests_runner.suite_helpers import truncate_diagnostic
+from tests_runner.syntax_checker import (
+    check_node_syntax,
+    check_python_syntax,
+    has_node_test_files,
+)
+
 
 class ClipboardTestRunner:
     """Exécute la réparation d'URLs, les audits et les suites de tests."""
@@ -71,27 +78,67 @@ class ClipboardTestRunner:
             else (float(cfg_min) if cfg_min is not None else None)
         )
 
+    def _run_python_part(
+        self, label: str, tests_dir: str, top_dir: str,
+        scan_dirs: List[str], cov_data_file: Optional[str],
+        cov_sources: Optional[List[str]],
+    ) -> Tuple[int, int, str]:
+        """Vérifie la syntaxe Python puis exécute la suite unittest."""
+        _, py_errs = check_python_syntax(
+            [*scan_dirs, tests_dir], self.project_root
+        )
+        if py_errs:
+            self.failed_names.append(f"[{label}] syntaxe Python")
+            detail: str = "\n".join(f"  - {err}" for err in py_errs)
+            hdr: str = f"=== SYNTAXE PYTHON KO {label} ({len(py_errs)}) ==="
+            return 1, 1, f"{hdr}\n{detail}"
+        fail_warn = bool(self.config.get("fail_on_warnings", False))
+        run_cnt, fail_cnt, diag = run_unittest_suite(
+            tests_dir, top_dir, label, test_filter=self.failed_tests or None,
+            cov_data_file=cov_data_file, cov_sources=cov_sources,
+            failed_collector=self.failed_names,
+        )
+        if fail_warn and fail_cnt == 0 and "=== WARNINGS " in diag:
+            fail_cnt += 1
+        return run_cnt, fail_cnt, diag
+
+    def _run_node_part(
+        self, label: str, tests_dir: str, scan_dirs: List[str],
+        v8_cov_dir: Optional[str],
+    ) -> Tuple[int, int, str]:
+        """Vérifie la syntaxe Node.js puis exécute les tests *.test.js."""
+        if not has_node_test_files(tests_dir):
+            return 0, 0, ""
+        js_label: str = f"{label} (JS)"
+        _, js_errs = check_node_syntax(
+            [*scan_dirs, tests_dir], self.project_root
+        )
+        if js_errs:
+            self.failed_names.append(f"[{js_label}] syntaxe Node.js")
+            detail: str = "\n".join(f"  - {err}" for err in js_errs)
+            hdr: str = f"=== SYNTAXE NODE KO {js_label} ({len(js_errs)}) ==="
+            return 1, 1, f"{hdr}\n{detail}"
+        return run_node_tests(
+            tests_dir, js_label, v8_cov_dir=v8_cov_dir,
+            test_filter=self.failed_tests or None,
+            failed_collector=self.failed_names,
+        )
+
     def _run_suite_pair(
         self, label: str, tests_dir: str, top_dir: str,
         v8_cov_dir: Optional[str], cov_data_file: Optional[str],
         cov_sources: Optional[List[str]],
     ) -> Tuple[int, int, List[str]]:
-        """Exécute les tests Python et Node.js d'un répertoire de suite."""
-        fail_warn = bool(self.config.get("fail_on_warnings", False))
-        active_filter = self.failed_tests or None
+        """Exécute les tests Python et Node.js après contrôle syntaxique."""
+        scan_dirs: List[str] = resolve_scan_dirs(self.project_root, self.config)
         blocks: List[str] = []
-        run_cnt, fail_cnt, diag = run_unittest_suite(
-            tests_dir, top_dir, label, test_filter=active_filter,
-            cov_data_file=cov_data_file, cov_sources=cov_sources,
-            failed_collector=self.failed_names,
+        run_cnt, fail_cnt, diag = self._run_python_part(
+            label, tests_dir, top_dir, scan_dirs, cov_data_file, cov_sources
         )
         if diag:
             blocks.append(diag)
-            if fail_warn and fail_cnt == 0 and "=== WARNINGS " in diag:
-                fail_cnt += 1
-        js_cnt, js_fail, js_diag = run_node_tests(
-            tests_dir, f"{label} (JS)", v8_cov_dir=v8_cov_dir,
-            test_filter=active_filter, failed_collector=self.failed_names,
+        js_cnt, js_fail, js_diag = self._run_node_part(
+            label, tests_dir, scan_dirs, v8_cov_dir
         )
         if js_diag:
             blocks.append(js_diag)
@@ -123,6 +170,7 @@ class ClipboardTestRunner:
             if e_diag:
                 blocks.append(e_diag)
         return total_tests, total_failed, blocks
+
     def _run_inner(self) -> int:
         """Exécute audits, suites et bilan à l'intérieur de la session."""
         if self.skip_audit:
@@ -162,6 +210,7 @@ class ClipboardTestRunner:
         with ConsoleLogSession(self.console_log_file):
             return self._run_inner()
 
+
 def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
     """Analyse les arguments CLI et exécute ClipboardTestRunner."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
@@ -183,6 +232,7 @@ def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
         audit_only=args.audit_only, skip_audit=args.skip_audit,
         run_e2e=args.e2e, e2e_strict=args.e2e_strict,
     ).run()
+
 
 def main() -> int:
     """Point d'entrée console script installé via pyproject.toml."""

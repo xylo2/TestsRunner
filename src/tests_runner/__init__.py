@@ -9,6 +9,11 @@ from tests_runner.code_rules import check_directory_rules
 from tests_runner.code_size_checker import check_directory_sizes
 from tests_runner.coverage_report import CoverageReporter, CoverageRow
 from tests_runner.runner import ClipboardTestRunner, parse_failed_tests_arg, run_cli
+from tests_runner.syntax_checker import (
+    check_node_syntax,
+    check_python_syntax,
+    has_node_test_files,
+)
 from tests_runner.test_quality_checker import check_test_quality
 from tests_runner.url_fixer import cleanup_temp_files, repair_project_urls
 
@@ -21,8 +26,11 @@ __all__ = [
     "CoverageRow",
     "check_directory_rules",
     "check_directory_sizes",
+    "check_node_syntax",
+    "check_python_syntax",
     "check_test_quality",
     "cleanup_temp_files",
+    "has_node_test_files",
     "parse_failed_tests_arg",
     "repair_project_urls",
     "run_cli",
