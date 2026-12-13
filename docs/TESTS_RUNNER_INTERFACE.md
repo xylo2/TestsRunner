@@ -23,12 +23,16 @@ Fonctions et classes publiques principales du module `tests_runner` :
   journalisation brute de la console sans codes ANSI et exécution des suites E2E.
 * Fonctions d'audit et de maintenance : `check_directory_rules`, `check_directory_sizes`,
   `repair_project_urls`, `cleanup_temp_files`, `parse_failed_tests_arg`.
+  Règles par extension : SPDX et docstrings/commentaires obligatoires sur `.py` (hors
+  `__init__.py`) et `.js`, triples backticks bloqués sur `.py`/`.js`/`.css`/`.html`,
+  compacité stricte sur `.py` et `.js` (`>= 2` instructions ou `> 120` car. hors chaînes),
+  plafonds fichiers `.py`/`.js` (`210`/`250`), `.css` (`300`/`350`), aucune limite `.html`.
 
 ## Options CLI et configuration (`pyproject.toml`)
 
 Le lanceur expose les options en ligne de commande suivantes :
-* `--fix` : insère automatiquement l'en-tête SPDX GPL v3 et les docstrings minimales
-  manquantes avant l'audit.
+* `--fix` : insère automatiquement l'en-tête SPDX GPL v3 et les docstrings/commentaires
+  minimaux manquants dans les fichiers `.py` et `.js` avant l'audit.
 * `--audit-only` : exécute uniquement les contrôles qualité et vérifie en mode lecture
   seule l'absence d'URLs/SVG non normalisés ou d'artefacts temporaires (sans lancer les tests).
 * `--skip-audit` : exécute uniquement les suites de tests et la couverture en ignorant

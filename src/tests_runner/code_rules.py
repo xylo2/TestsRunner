@@ -4,8 +4,9 @@
 
 import ast
 import os
-import re
 from typing import List, Set, Tuple
+
+from tests_runner.js_rules import apply_js_auto_fix, audit_js_source
 
 SKIP_DIRS: Set[str] = {
     "tests", "__pycache__", ".venv", "venv", ".git",
@@ -16,6 +17,7 @@ COPYRIGHT_LINE: str = "# Copyright (C) 2026 Utilisateur_A"
 SPDX_MARKER: str = "SPDX-License-Identifier: GPL-3.0-or-later"
 COMP_NODES = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 MAX_COMP_LINE_LEN: int = 88
+RULE_EXTENSIONS: Set[str] = {".py", ".js", ".css", ".html"}
 
 
 def _collect_docstring_inserts(
@@ -40,10 +42,8 @@ def _collect_docstring_inserts(
                 doc: str = f'{" " * col}"""{kind} {node.name}."""'
                 inserts.append((first_stmt.lineno - 1, doc))
     return inserts
-
-
 def _apply_auto_fix(full_path: str, source: str, require_spdx: bool) -> str:
-    """Insère SPDX et docstrings minimales manquantes dans un fichier Python."""
+    """Insère SPDX et docstrings minimales manquantes en Python."""
     lines: List[str] = source.splitlines()
     changed: bool = False
     if require_spdx and SPDX_MARKER not in source[:300]:
@@ -54,7 +54,9 @@ def _apply_auto_fix(full_path: str, source: str, require_spdx: bool) -> str:
         tree = ast.parse(updated_src, filename=full_path)
     except SyntaxError:
         return source
-    inserts: List[Tuple[int, str]] = _collect_docstring_inserts(tree, lines, full_path)
+    inserts: List[Tuple[int, str]] = _collect_docstring_inserts(
+        tree, lines, full_path
+    )
     if not inserts and not changed:
         return source
     for line_idx, doc_line in sorted(inserts, key=lambda x: x[0], reverse=True):
@@ -95,9 +97,7 @@ def _check_comprehensions(
         if not isinstance(node, COMP_NODES):
             continue
         ln: int = node.lineno
-        total_ifs: int = 0
-        for gen in node.generators:
-            total_ifs += len(gen.ifs)
+        total_ifs: int = sum(len(gen.ifs) for gen in node.generators)
         max_len: int = _max_span_line_len(node, lines)
         if len(node.generators) > 1:
             violations.append(
@@ -145,25 +145,6 @@ def _check_compact_python(
                     )
                 prev_ln = ln
 
-
-def _check_compact_js(source: str, rel_path: str, violations: List[str]) -> None:
-    """Détecte les lignes JavaScript compactées (>= 6 instructions ou > 550 car.)."""
-    str_re = re.compile(
-        r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`'
-    )
-    for idx, raw_line in enumerate(source.splitlines(), start=1):
-        stripped: str = raw_line.strip()
-        if not stripped or stripped.startswith(("//", "/*", "*")):
-            continue
-        clean: str = str_re.sub('""', stripped)
-        if clean.startswith("for ") or clean.startswith("for("):
-            continue
-        semi_count: int = len(re.findall(r";\s*[A-Za-z_$({]", clean))
-        if semi_count >= 6 or len(raw_line) > 550:
-            violations.append(
-                f"{rel_path} (ligne {idx}): "
-                f"ligne JavaScript compactée ({len(raw_line)} car.)"
-            )
 def _audit_python_ast(source: str, rel_path: str, violations: List[str]) -> None:
     """Vérifie docstrings, compréhensions et absence de lignes compactées."""
     try:
@@ -182,18 +163,11 @@ def _audit_python_ast(source: str, rel_path: str, violations: List[str]) -> None
     _check_comprehensions(tree, source, rel_path, violations)
     _check_compact_python(tree, rel_path, violations)
 
-
 def _check_single_file(
-    full_path: str,
-    rel_path: str,
-    ext: str,
-    fname: str,
-    require_spdx: bool,
-    auto_fix: bool,
-    triple_ticks: str,
-    violations: List[str],
+    full_path: str, rel_path: str, ext: str, fname: str,
+    require_spdx: bool, auto_fix: bool, triple_ticks: str, violations: List[str],
 ) -> None:
-    """Contrôle SPDX, backticks et AST sur un fichier source donné."""
+    """Contrôle SPDX, backticks et règles syntaxiques sur un fichier source."""
     try:
         with open(full_path, "r", encoding="utf-8", errors="replace") as f_in:
             source: str = f_in.read()
@@ -201,29 +175,35 @@ def _check_single_file(
         return
     if auto_fix and ext == ".py" and fname != "__init__.py":
         source = _apply_auto_fix(full_path, source, require_spdx)
+    elif auto_fix and ext == ".js":
+        source = apply_js_auto_fix(
+            full_path, source, require_spdx, SPDX_MARKER, SPDX_LINE, COPYRIGHT_LINE
+        )
     if triple_ticks in source:
         violations.append(f"{rel_path}: séquence littérale de 3 backticks interdite")
-    if require_spdx and fname != "__init__.py" and SPDX_MARKER not in source[:300]:
-        violations.append(f"{rel_path}: en-tête SPDX GPL-3.0-or-later manquant")
+    if ext in (".py", ".js") and require_spdx and fname != "__init__.py":
+        if SPDX_MARKER not in source[:300]:
+            violations.append(f"{rel_path}: en-tête SPDX GPL-3.0-or-later manquant")
     if ext == ".py" and fname != "__init__.py":
         _audit_python_ast(source, rel_path, violations)
     elif ext == ".js":
-        _check_compact_js(source, rel_path, violations)
-
+        audit_js_source(source, rel_path, violations)
 
 def check_directory_rules(
     top_dir: str, require_spdx: bool = True, auto_fix: bool = False
 ) -> List[str]:
-    """Audite SPDX GPL v3, docstrings et absence de triples backticks."""
+    """Audite SPDX, commentaires/docstrings, compacité et backticks."""
     violations: List[str] = []
     triple_ticks: str = chr(96) * 3
     for curr_root, dirs, files in os.walk(top_dir):
-        dirs[:] = sorted(
-            d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
-        )
+        kept_dirs: List[str] = []
+        for d_name in sorted(dirs):
+            if d_name not in SKIP_DIRS and not d_name.startswith("."):
+                kept_dirs.append(d_name)
+        dirs[:] = kept_dirs
         for fname in sorted(files):
             ext: str = os.path.splitext(fname)[1].lower()
-            if ext not in (".py", ".js"):
+            if ext not in RULE_EXTENSIONS:
                 continue
             if fname.startswith("test_") or fname.endswith(".test.js"):
                 continue

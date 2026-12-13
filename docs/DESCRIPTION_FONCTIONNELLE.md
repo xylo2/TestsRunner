@@ -34,23 +34,28 @@ ainsi que `extra_excluded_dirs`) :
      dépôt courant et les liens vers les dépôts frères.
 * **Normalisation des domaines canoniques** : unifie les domaines de
   référence ainsi que `[tool.tests-runner.canonical_domains]`.
-### 2.2. Audit qualité statique (`code_rules` & `code_size_checker`)
+### 2.2. Audit qualité statique (`code_rules`, `js_rules` & `code_size_checker`)
 L'audit inspecte les répertoires configurés dans `source_dirs` (sinon `src/`,
 ou la racine du projet) en excluant les dossiers de tests :
 * **Conformité licence** : contrôle la présence du marqueur
   `SPDX-License-Identifier: GPL-3.0-or-later` dans les 300 premiers caractères
-  (désactivable via `require_spdx = false`).
-* **Documentation & mode `--fix`** : analyse l'arbre syntaxique (AST) Python
-  pour exiger une docstring sur chaque module, classe et fonction/méthode.
-  Avec l'option CLI `--fix`, insère automatiquement l'en-tête SPDX et les
-  docstrings minimales manquantes avant l'audit.
-* **Intégrité syntaxique IA** : rejette tout fichier contenant trois backticks
-  consécutifs littéraux.
+  des fichiers `.py` (hors `__init__.py`) et `.js` (désactivable via
+  `require_spdx = false`). Non exigé sur `.css` et `.html`.
+* **Documentation & mode `--fix`** : exige une docstring sur chaque module,
+  classe et fonction/méthode Python, et un commentaire immédiatement avant chaque
+  fonction JavaScript. Avec `--fix`, insère automatiquement l'en-tête SPDX et
+  les docstrings/commentaires minimaux manquants en `.py` et `.js`.
+* **Intégrité syntaxique IA & compacité** : rejette tout fichier `.py`, `.js`,
+  `.css` ou `.html` contenant trois backticks consécutifs littéraux. Bloque
+  les lignes compactées en `.py` ainsi qu'en `.js` (dès 2 instructions séparées
+  par `;` hors boucles `for`, ou > 120 caractères hors chaînes).
 * **Gabarit du code** :
-  * *Erreur bloquante* si un fichier (`.py`, `.js`, `.css`, `.html`) dépasse
-    `max_file_lines` (250 par défaut).
-  * *Avertissement* si une fonction dépasse `warn_function_lines` (35).
-  * *Erreur bloquante* si une fonction dépasse `max_function_lines` (50).
+  * *Erreur bloquante* si un fichier `.py` ou `.js` dépasse `max_file_lines`
+    (250 par défaut ; avertissement dès 210) ou si un fichier `.css` dépasse
+    350 lignes (avertissement dès 300). Aucune limite de lignes sur `.html`.
+  * *Avertissement* si une fonction `.py` ou `.js` dépasse
+    `warn_function_lines` (35), et *erreur bloquante* au-delà de
+    `max_function_lines` (50).
 
 ### 2.3. Découverte et exécution parallèle des tests (`env_discovery` & `suite_executor`)
 * **Bascule d'environnement** : relance automatiquement via l'exécutable

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Contrôle de taille des fichiers sources (<= 250l, CSS <= 350l) et fonctions."""
+"""Contrôle de taille des fichiers sources (.py/.js <= 250l, .css <= 350l)."""
 
 import ast
 import os
@@ -47,8 +47,6 @@ def _classify_function_span(
             f"{rel_path}::{func_name} (ligne {start_line}): "
             f"{span} lignes > {warn_func_lines}"
         )
-
-
 def _check_python_functions(
     source: str,
     rel_path: str,
@@ -92,7 +90,11 @@ def _check_js_functions(
                 if grp:
                     func_name = grp
                     break
-        if not func_name or func_name in JS_CONTROL_KEYWORDS or "{" not in lines[idx]:
+        if (
+            not func_name
+            or func_name in JS_CONTROL_KEYWORDS
+            or "{" not in lines[idx]
+        ):
             idx += 1
             continue
         depth: int = lines[idx].count("{") - lines[idx].count("}")
@@ -107,8 +109,6 @@ def _check_js_functions(
         )
         idx = end_idx + 1
     return warnings_out, errors_out
-
-
 def _check_file_line_bounds(
     rel_path: str,
     ext: str,
@@ -118,7 +118,9 @@ def _check_file_line_bounds(
     file_violations: List[str],
     func_warnings: List[str],
 ) -> None:
-    """Contrôle les plafonds de lignes du fichier (350l pour .css, 250l sinon)."""
+    """Contrôle les plafonds (.css <= 350l, .py/.js <= 250l, .html libre)."""
+    if ext == ".html":
+        return
     eff_max: int = MAX_CSS_LINES if ext == ".css" else max_file_lines
     eff_warn: int = WARN_CSS_LINES if ext == ".css" else warn_file_lines
     if line_count > eff_max:

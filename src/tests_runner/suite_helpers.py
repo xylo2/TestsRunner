@@ -12,10 +12,10 @@ import unittest
 import warnings
 
 MAX_DIAG_CHARS: int = 12000
-
+_DOTS_LINE_RE = re.compile(r"^[.FEsu]+$")
 
 def find_node_binary(search_root: Optional[Path] = None) -> Optional[str]:
-    """Recherche l'exécutable Node.js dans l'environnement Python, venv ou PATH."""
+    """Recherche l'exécutable Node.js dans venv ou PATH."""
     candidates: List[Path] = []
     py_dir: Path = Path(sys.executable).resolve().parent
     candidates.extend([py_dir / "node.exe", py_dir / "node"])
@@ -31,7 +31,6 @@ def find_node_binary(search_root: Optional[Path] = None) -> Optional[str]:
             return str(cand)
     return shutil.which("node.exe") or shutil.which("node")
 
-
 def truncate_diagnostic(text: str, max_chars: int = MAX_DIAG_CHARS) -> str:
     """Tronque un diagnostic trop long en conservant le début et la fin."""
     if len(text) <= max_chars:
@@ -40,9 +39,8 @@ def truncate_diagnostic(text: str, max_chars: int = MAX_DIAG_CHARS) -> str:
     omitted: int = len(text) - max_chars
     return f"{text[:half]}\n... [{omitted} caractères tronqués] ...\n{text[-half:]}"
 
-
 def _matches_target_id(full_id: str, targets: Set[str]) -> bool:
-    """Vérifie si full_id correspond exactement ou par suffixe qualifié à targets."""
+    """Vérifie si full_id correspond exactement ou par suffixe à targets."""
     short_name: str = full_id.rsplit(".", 1)[-1]
     if full_id in targets or short_name in targets:
         return True
@@ -74,6 +72,12 @@ def filter_suite_by_ids(
             filtered.addTest(item)
     return filtered
 
+def _strip_unittest_dots(stream_output: str) -> str:
+    """Retire la ligne initiale de points (.FEsu) émise par unittest."""
+    lines: List[str] = stream_output.strip().splitlines()
+    if lines and _DOTS_LINE_RE.match(lines[0].strip()):
+        lines.pop(0)
+    return "\n".join(lines).lstrip("\r\n")
 
 def _format_suite_diagnostics(
     suite_label: str,
@@ -85,9 +89,10 @@ def _format_suite_diagnostics(
     """Formate les sections d'échecs et d'avertissements d'une suite unittest."""
     diag_parts: List[str] = []
     if failed_count > 0:
+        clean_out: str = _strip_unittest_dots(stream_output)
         diag_parts.append(
             f"=== ÉCHECS {suite_label} ({failed_count}/{total_run}) ===\n"
-            f"{stream_output.strip()}"
+            f"{clean_out}"
         )
     if caught:
         warn_lines: List[str] = []
@@ -101,8 +106,6 @@ def _format_suite_diagnostics(
             + "\n".join(warn_lines)
         )
     return "\n\n".join(diag_parts)
-
-
 def file_matches_filter(filepath: str, tokens: List[str]) -> bool:
     """Vérifie si le nom ou le contenu d'un fichier JS correspond au filtre."""
     base_name: str = os.path.basename(filepath)
@@ -115,6 +118,7 @@ def file_matches_filter(filepath: str, tokens: List[str]) -> bool:
         if tok in content:
             return True
     return False
+
 def run_node_tests_with_runner(
     tests_dir: str,
     label: str,
@@ -142,7 +146,6 @@ def run_node_tests_with_runner(
         return len(files), 0, ""
     return len(files), 1, f"ÉCHECS {label}\n{res.stderr}"
 
-
 def build_node_filter_pattern(test_filter: Optional[List[str]]) -> Optional[str]:
     """Construit la regex --test-name-pattern depuis une liste de jetons."""
     if not test_filter:
@@ -151,7 +154,6 @@ def build_node_filter_pattern(test_filter: Optional[List[str]]) -> Optional[str]
     for tok in test_filter:
         escaped.append(re.escape(tok))
     return "|".join(escaped)
-
 
 def collect_suite_files(
     tests_dir: str,

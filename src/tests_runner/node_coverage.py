@@ -1,22 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
-"""Calcul et formatage de la couverture V8 Node.js sans dépendance externe."""
+"""Calcul et formatage de la couverture V8 Node.js sans dépendance."""
 
 import json
 import os
 from pathlib import Path
 import re
 from typing import Dict, List, Set, Tuple
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 from tests_runner.coverage_report import format_line_ranges
 
 
 def _collect_js_code_lines(text: str) -> Tuple[List[int], Set[int]]:
-    """Retourne les offsets de début de ligne et numéros de lignes exécutables."""
-    line_starts: List[int] = [0] + [m.end() for m in re.finditer(r"\n", text)]
+    """Retourne les offsets de début et numéros de lignes de code."""
+    starts: List[int] = [0]
+    for match in re.finditer(r"\n", text):
+        starts.append(match.end())
     code_lines: Set[int] = set()
-    for idx, off in enumerate(line_starts):
-        end_off: int = line_starts[idx + 1] if idx + 1 < len(line_starts) else len(text)
+    for idx, off in enumerate(starts):
+        end_off: int = starts[idx + 1] if idx + 1 < len(starts) else len(text)
         ln_txt: str = text[off:end_off].strip()
         if (
             ln_txt
@@ -24,11 +28,14 @@ def _collect_js_code_lines(text: str) -> Tuple[List[int], Set[int]]:
             and ln_txt not in ("{", "}", "});", ");")
         ):
             code_lines.add(idx + 1)
-    return line_starts, code_lines
+    return starts, code_lines
 
 
 def _extract_missed_lines(
-    script_data: dict, line_starts: List[int], code_lines: Set[int], text_len: int
+    script_data: dict,
+    line_starts: List[int],
+    code_lines: Set[int],
+    text_len: int,
 ) -> Set[int]:
     """Identifie les lignes exécutables non couvertes dans un script V8."""
     missed: Set[int] = set()
@@ -46,6 +53,15 @@ def _extract_missed_lines(
                 if end_off > s_off and off < e_off:
                     missed.add(ln_no)
     return missed
+def _file_url_to_local_path(raw_url: str) -> str:
+    """Convertit une URL file:// en chemin local normalisé."""
+    parsed = urlparse(raw_url)
+    if parsed.scheme.lower() != "file":
+        return ""
+    raw_path: str = url2pathname(parsed.path)
+    return os.path.normcase(os.path.realpath(raw_path))
+
+
 def _accumulate_v8_entry(
     entry_path: Path,
     root_real: str,
@@ -58,14 +74,10 @@ def _accumulate_v8_entry(
     except Exception:
         return
     for script in data.get("result", []):
-        raw_url: str = str(script.get("url", ""))
-        if not raw_url.startswith("file:///"):
-            continue
-        local_p: str = os.path.normcase(
-            os.path.realpath(raw_url[8:].replace("/", os.sep))
-        )
+        local_p: str = _file_url_to_local_path(str(script.get("url", "")))
         if (
-            not local_p.startswith(root_real + os.sep)
+            not local_p
+            or not local_p.startswith(root_real + os.sep)
             or f"{os.sep}tests{os.sep}" in local_p
             or f"{os.sep}node_modules{os.sep}" in local_p
             or not os.path.isfile(local_p)
@@ -81,7 +93,7 @@ def _accumulate_v8_entry(
 def parse_v8_coverage_dir(
     cov_dir: str, project_root: str
 ) -> Tuple[List[str], int, int]:
-    """Agrège les JSON V8 et retourne (lignes_rapport, total_exec, total_hit)."""
+    """Agrège les JSON V8 et retourne (lignes, total_exec, total_hit)."""
     root_real: str = os.path.normcase(os.path.realpath(project_root))
     hit_by_file: Dict[str, Set[int]] = {}
     exec_by_file: Dict[str, Set[int]] = {}
