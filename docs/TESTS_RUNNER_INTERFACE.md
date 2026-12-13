@@ -39,8 +39,9 @@ Le lanceur expose les options en ligne de commande suivantes :
   les audits statiques préalables (utile pour les matrices OS/Python en CI).
 * `--e2e` / `--e2e-strict` : lance `run_e2e_chromium.py` (racine ou `tools/`) après
   réussite des suites Python et Node.js (en mode strict, un environnement absent échoue).
-* `--console-log-file <path>` : duplique l'intégralité de `stdout` dans un fichier texte
-  UTF-8 nettoyé des séquences d'échappement ANSI.
+* `--console-log-file <path>` : résout `<path>` depuis le dossier appelant, duplique
+  `stdout` sans codes ANSI (flush immédiat) et génère `<stem>.summary.log` (stacktraces
+  KO intégrales et anomalies qualité regroupées par fichier et motif).
 * `--min-coverage <float>` : fixe le taux minimal de couverture exigé (ex. `85`).
 * `--no-clipboard`, `--report-file <path>`, `--coverage-file <path>`,
   `--coverage-pct-file <path>`, `--failed-tests <ids>` : options d'intégration

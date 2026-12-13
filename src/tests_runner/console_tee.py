@@ -9,6 +9,8 @@ import sys
 from types import TracebackType
 from typing import Optional, TextIO, Type
 
+from tests_runner.diagnostic_compact import build_ai_log_path
+
 ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 
@@ -29,6 +31,7 @@ class ConsoleTeeStream(io.TextIOBase):
         """Transmet s au flux d'origine et sa version brute au log."""
         written: int = self._target.write(s)
         self._log.write(strip_ansi(s))
+        self._log.flush()
         return written
 
     def flush(self) -> None:
@@ -52,6 +55,7 @@ class ConsoleLogSession:
             return self
         dest = Path(self._log_path)
         dest.parent.mkdir(parents=True, exist_ok=True)
+        build_ai_log_path(self._log_path).unlink(missing_ok=True)
         self._handle = dest.open("w", encoding="utf-8", newline="\n")
         self._prev_stdout = sys.stdout
         sys.stdout = ConsoleTeeStream(self._prev_stdout, self._handle)
