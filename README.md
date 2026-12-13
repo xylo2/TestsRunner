@@ -98,7 +98,7 @@ temp_artifacts = ["rapport_temp.txt"]
 
 ## Documentation complémentaire
 
-* [Description fonctionnelle détaillée](docs/DESCRIPTION_FONCTIONNELLES.md)
+* [Description fonctionnelle détaillée](docs/DESCRIPTION_FONCTIONNELLE.md)
 * [Contrat d'interface technique](docs/TESTS_RUNNER_INTERFACE.md)
 
 ## Licence
