@@ -7,7 +7,9 @@ from typing import Any, Dict, List, Tuple
 
 from tests_runner.code_rules import check_directory_rules
 from tests_runner.code_size_checker import check_directory_sizes
+from tests_runner.e2e_runner import find_e2e_script
 from tests_runner.env_discovery import discover_project_suites, resolve_scan_dirs
+from tests_runner.suite_size_checker import check_e2e_sizes, check_test_suite_sizes
 from tests_runner.test_quality_checker import check_test_quality
 from tests_runner.url_fixer import repair_project_urls
 
@@ -18,11 +20,21 @@ def _audit_suites_quality(
     all_errors: List[str],
     all_warnings: List[str],
 ) -> None:
-    """Audite la qualité des fichiers de tests (assertions, mocks)."""
-    if not bool(config.get("audit_test_quality", True)):
-        return
+    """Audite la qualité et la taille des fichiers de tests (assertions, mocks)."""
     suites = discover_project_suites(project_root, config)
     test_dirs: List[str] = [t_dir for _, t_dir, _ in suites]
+    t_f_errs, t_warns, t_fn_errs = check_test_suite_sizes(
+        test_dirs,
+        project_root,
+        warn_test_file_lines=int(config.get("warn_test_file_lines", 350)),
+        max_test_file_lines=int(config.get("max_test_file_lines", 450)),
+        warn_test_func_lines=int(config.get("warn_test_function_lines", 60)),
+        max_test_func_lines=int(config.get("max_test_function_lines", 90)),
+    )
+    all_errors.extend(t_f_errs + t_fn_errs)
+    all_warnings.extend(t_warns)
+    if not bool(config.get("audit_test_quality", True)):
+        return
     weak_issues: List[str] = check_test_quality(test_dirs, project_root)
     if not weak_issues:
         return
@@ -60,6 +72,16 @@ def _audit_source_dirs(
         )
         all_errors.extend(f_errs + fn_errs)
         all_warnings.extend(f_warns)
+    e2e_f_errs, e2e_warns, e2e_fn_errs = check_e2e_sizes(
+        project_root,
+        e2e_script=find_e2e_script(project_root),
+        warn_e2e_lines=int(config.get("warn_e2e_file_lines", 300)),
+        max_e2e_lines=int(config.get("max_e2e_file_lines", 400)),
+        warn_func_lines=warn_func,
+        max_func_lines=max_func,
+    )
+    all_errors.extend(e2e_f_errs + e2e_fn_errs)
+    all_warnings.extend(e2e_warns)
 
 
 def run_project_audits(

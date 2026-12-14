@@ -34,6 +34,7 @@ ainsi que `extra_excluded_dirs`) :
      dépôt courant et les liens vers les dépôts frères.
 * **Normalisation des domaines canoniques** : unifie les domaines de
   référence ainsi que `[tool.tests-runner.canonical_domains]`.
+
 ### 2.2. Audit qualité statique (`code_rules`, `js_rules` & `code_size_checker`)
 L'audit inspecte les répertoires configurés dans `source_dirs` (sinon `src/`,
 ou la racine du projet) en excluant les dossiers de tests :
@@ -56,7 +57,15 @@ ou la racine du projet) en excluant les dossiers de tests :
     (250 lignes effectives par défaut ; avertissement dès 210) ou si un fichier
     `.css` dépasse 350 lignes effectives (avertissement dès 300). Aucune limite
     de lignes sur `.html`.
-  * *Avertissement* si une fonction `.py` ou `.js` dépasse
+  * *Périmètre E2E dédié* : le lanceur E2E (`run_e2e_chromium.py`) et les
+    fichiers `.py`/`.js` des répertoires `e2e/` sont audités systématiquement
+    avec un plafond élargi (`warn_e2e_file_lines = 300`, `max_e2e_file_lines = 400`)
+    tout en conservant les plafonds stricts sur les fonctions (`35` / `50`).
+  * *Périmètre tests unitaires dédié* : les fichiers `test_*.py` et `*.test.js`
+    des suites sont audités avec des seuils dédiés (`warn_test_file_lines = 350`,
+    `max_test_file_lines = 450` par fichier ; `warn_test_function_lines = 60`,
+    `max_test_function_lines = 90` par fonction ou bloc `test(...)` / `it(...)`).
+  * *Avertissement* si une fonction source `.py` ou `.js` dépasse
     `warn_function_lines` (35 lignes effectives), et *erreur bloquante*
     au-delà de `max_function_lines` (50 lignes effectives).
   * *Restitution ciblée des dépassements de taille* : la section

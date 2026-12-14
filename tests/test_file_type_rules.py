@@ -6,9 +6,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from tests_runner import measure_file_effective_lines
+from tests_runner.audit_runner import run_project_audits
 from tests_runner.code_rules import check_directory_rules
 from tests_runner.code_size_checker import check_directory_sizes
-
 
 class TestFileTypeRules(unittest.TestCase):
     """Vérifie les règles .html, .css, .js et le décompte effectif."""
@@ -93,6 +94,61 @@ class TestFileTypeRules(unittest.TestCase):
             )
             self.assertEqual((f_errs, f_warns, fn_errs), ([], [], []))
 
+    def test_e2e_file_and_function_size_thresholds(self) -> None:
+        """Applique 300/400 lignes sur run_e2e_chromium.py et tests/e2e/."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "tests" / "e2e").mkdir(parents=True)
+            (root / "run_e2e_chromium.py").write_text(
+                "x = 1\n" * 310, encoding="utf-8"
+            )
+            (root / "tests" / "e2e" / "e2e_flow.py").write_text(
+                "y = 2\n" * 405, encoding="utf-8"
+            )
+            errs, warns, _ = run_project_audits(
+                tmp, {"require_spdx": False, "audit_test_quality": False}, auto_fix=False
+            )
+            self.assertTrue(any("e2e_flow.py: 405 lignes > 400" in e for e in errs))
+            self.assertTrue(any("run_e2e_chromium.py: 310 lignes >= 300" in w for w in warns))
+
+    def test_unit_test_file_and_function_size_thresholds(self) -> None:
+        """Applique 350/450l par fichier et 60/90l par fonction/test(...) en tests."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "tests").mkdir()
+            long_py_fn: str = "def test_big():\n" + ("    x = 1\n" * 92)
+            (root / "tests" / "test_huge.py").write_text(
+                long_py_fn + ("y = 2\n" * 365), encoding="utf-8"
+            )
+            long_js_cb: str = 'test("long callback", () => {\n' + ("  const a = 1;\n" * 62) + "});\n"
+            (root / "tests" / "sample.test.js").write_text(
+                long_js_cb + ("const b = 2;\n" * 295), encoding="utf-8"
+            )
+            errs, warns, _ = run_project_audits(
+                tmp, {"require_spdx": False, "audit_test_quality": False}, auto_fix=False
+            )
+            self.assertTrue(any("test_huge.py: 458 lignes > 450" in e for e in errs))
+            self.assertTrue(any("test_huge.py::test_big" in e and "> 90" in e for e in errs))
+            self.assertTrue(any("sample.test.js: 359 lignes >= 350" in w for w in warns))
+            self.assertTrue(any("sample.test.js::long callback" in w and "> 60" in w for w in warns))
+
+    def test_measure_file_effective_lines_public_api(self) -> None:
+        """Vérifie le décompte effectif et les seuils par catégorie via l'API publique."""
+        py_src: str = '# commentaire\n"""doc"""\n\nx = 1\ny = 2\n'
+        self.assertEqual(measure_file_effective_lines("src/app.py", py_src), (2, 210, 250))
+        self.assertEqual(
+            measure_file_effective_lines("tests/test_app.py", py_src), (2, 350, 450)
+        )
+        self.assertEqual(
+            measure_file_effective_lines("tests/e2e/flow.py", py_src), (2, 300, 400)
+        )
+        self.assertEqual(
+            measure_file_effective_lines("ui/styles.css", "/* c */\nbody { color: red; }\n"),
+            (1, 300, 350),
+        )
+        self.assertIsNone(measure_file_effective_lines("index.html", "<div>ok</div>\n"))
 
 if __name__ == "__main__":
     unittest.main()

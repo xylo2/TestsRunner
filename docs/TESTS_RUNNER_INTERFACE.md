@@ -28,13 +28,16 @@ Fonctions et classes publiques principales du module `tests_runner` :
 * `ConsoleLogSession`, `strip_ansi`, `run_e2e_suite`, `find_e2e_script` :
   journalisation brute de la console sans codes ANSI et exécution des suites E2E.
 * Fonctions d'audit et de maintenance : `check_directory_rules`, `check_directory_sizes`,
+  `check_e2e_sizes`, `check_test_suite_sizes`,
+  `measure_file_effective_lines(rel_path, source, config=None) -> Optional[Tuple[int, int, int]]`,
   `repair_project_urls`, `cleanup_temp_files`, `parse_failed_tests_arg`.
   Règles par extension : SPDX et docstrings/commentaires obligatoires sur `.py` (hors
   `__init__.py`) et `.js`, triples backticks bloqués sur `.py`/`.js`/`.css`/`.html`,
   compacité stricte sur `.py` et `.js` (`>= 2` instructions ou `> 88` car. hors chaînes),
   plafonds de lignes effectives (hors commentaires purs, docstrings et lignes vides)
-  pour fichiers `.py`/`.js` (`210`/`250`), `.css` (`300`/`350`), fonctions (`35`/`50`),
-  et aucune limite de lignes sur `.html`.
+  pour fichiers `.py`/`.js` (`210`/`250`), `.css` (`300`/`350`), E2E `run_e2e_chromium.py`
+  et `e2e/` (`300`/`400`), tests unitaires (`350`/`450` fichier, `60`/`90` fonction/test),
+  fonctions sources (`35`/`50`), et aucune limite de lignes sur `.html`.
 
 ## Options CLI et configuration (`pyproject.toml`)
 
@@ -59,5 +62,7 @@ Le lanceur expose les options en ligne de commande suivantes :
 
 Les paramètres de configuration personnalisables se définissent dans la section
 `[tool.tests-runner]` du fichier `pyproject.toml` (`source_dirs`, `suites`, `require_spdx`,
-`fail_on_warnings`, `min_coverage`, `max_file_lines`, `warn_function_lines`,
+`fail_on_warnings`, `min_coverage`, `max_file_lines`, `warn_e2e_file_lines`,
+`max_e2e_file_lines`, `warn_test_file_lines`, `max_test_file_lines`,
+`warn_test_function_lines`, `max_test_function_lines`, `warn_function_lines`,
 `max_function_lines`, `extra_excluded_dirs`, `temp_artifacts`).
