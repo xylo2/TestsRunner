@@ -19,7 +19,9 @@ def build_combined_coverage_report(
 ) -> float:
     """Écrit le rapport combiné Python/V8 et retourne le taux global."""
     js_rows, js_exec, js_hit = parse_v8_coverage_dir(v8_dir, project_root)
-    reporter = CoverageReporter(scan_dirs, project_root, tracer=tracer, cov_data=cov_data)
+    reporter = CoverageReporter(
+        scan_dirs, project_root, tracer=tracer, cov_data=cov_data
+    )
     py_rows = reporter.collect_rows()
     cov_report, py_rate = reporter.format_report_with_rate()
     if js_rows:

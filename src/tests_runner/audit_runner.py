@@ -47,7 +47,9 @@ def _audit_source_dirs(
     max_func: int = int(config.get("max_function_lines", 50))
     for scan_root in resolve_scan_dirs(project_root, config):
         all_errors.extend(
-            check_directory_rules(scan_root, require_spdx=require_spdx, auto_fix=auto_fix)
+            check_directory_rules(
+                scan_root, require_spdx=require_spdx, auto_fix=auto_fix
+            )
         )
         f_errs, f_warns, fn_errs = check_directory_sizes(
             scan_root,
@@ -58,6 +60,8 @@ def _audit_source_dirs(
         )
         all_errors.extend(f_errs + fn_errs)
         all_warnings.extend(f_warns)
+
+
 def run_project_audits(
     project_root: str,
     config: Dict[str, Any],

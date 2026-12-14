@@ -17,6 +17,7 @@ COPYRIGHT_LINE: str = "# Copyright (C) 2026 Utilisateur_A"
 SPDX_MARKER: str = "SPDX-License-Identifier: GPL-3.0-or-later"
 COMP_NODES = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 MAX_COMP_LINE_LEN: int = 88
+MAX_PY_LINE_LEN: int = 88
 RULE_EXTENSIONS: Set[str] = {".py", ".js", ".css", ".html"}
 
 
@@ -42,6 +43,8 @@ def _collect_docstring_inserts(
                 doc: str = f'{" " * col}"""{kind} {node.name}."""'
                 inserts.append((first_stmt.lineno - 1, doc))
     return inserts
+
+
 def _apply_auto_fix(full_path: str, source: str, require_spdx: bool) -> str:
     """Insère SPDX et docstrings minimales manquantes en Python."""
     lines: List[str] = source.splitlines()
@@ -90,9 +93,10 @@ def _max_span_line_len(node: ast.AST, lines: List[str]) -> int:
 
 def _check_comprehensions(
     tree: ast.Module, source: str, rel_path: str, violations: List[str]
-) -> None:
+) -> Set[int]:
     """Bloque les compréhensions longues, multi-clauses ou imbriquées."""
     lines: List[str] = source.splitlines()
+    reported_lines: Set[int] = set()
     for node in ast.walk(tree):
         if not isinstance(node, COMP_NODES):
             continue
@@ -112,10 +116,27 @@ def _check_comprehensions(
                 f"{rel_path} (ligne {ln}): compréhension imbriquée interdite"
             )
         elif max_len > MAX_COMP_LINE_LEN:
+            reported_lines.update(range(ln, getattr(node, "end_lineno", ln) + 1))
             violations.append(
                 f"{rel_path} (ligne {ln}): compréhension > {MAX_COMP_LINE_LEN} car. "
                 f"({max_len} car.)"
             )
+    return reported_lines
+def _check_python_line_lengths(
+    source: str, rel_path: str, skip_lines: Set[int], violations: List[str]
+) -> None:
+    """Vérifie qu'aucune ligne Python ne dépasse MAX_PY_LINE_LEN caractères."""
+    for ln_idx, line in enumerate(source.splitlines(), start=1):
+        if ln_idx in skip_lines or len(line) <= MAX_PY_LINE_LEN:
+            continue
+        if "http://" in line or "https://" in line:
+            continue
+        violations.append(
+            f"{rel_path} (ligne {ln_idx}): ligne > {MAX_PY_LINE_LEN} car. "
+            f"({len(line)} car.)"
+        )
+
+
 def _check_compact_python(
     tree: ast.Module, rel_path: str, violations: List[str]
 ) -> None:
@@ -145,8 +166,9 @@ def _check_compact_python(
                     )
                 prev_ln = ln
 
+
 def _audit_python_ast(source: str, rel_path: str, violations: List[str]) -> None:
-    """Vérifie docstrings, compréhensions et absence de lignes compactées."""
+    """Vérifie docstrings, longueurs de lignes, compréhensions et compacité."""
     try:
         tree = ast.parse(source, filename=rel_path)
     except SyntaxError as exc:
@@ -158,10 +180,13 @@ def _audit_python_ast(source: str, rel_path: str, violations: List[str]) -> None
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             if not ast.get_docstring(node):
                 violations.append(
-                    f"{rel_path}::{node.name} (ligne {node.lineno}): docstring manquante"
+                    f"{rel_path}::{node.name} (ligne {node.lineno}): "
+                    "docstring manquante"
                 )
-    _check_comprehensions(tree, source, rel_path, violations)
+    comp_lines: Set[int] = _check_comprehensions(tree, source, rel_path, violations)
+    _check_python_line_lengths(source, rel_path, comp_lines, violations)
     _check_compact_python(tree, rel_path, violations)
+
 
 def _check_single_file(
     full_path: str, rel_path: str, ext: str, fname: str,
@@ -188,6 +213,7 @@ def _check_single_file(
         _audit_python_ast(source, rel_path, violations)
     elif ext == ".js":
         audit_js_source(source, rel_path, violations)
+
 
 def check_directory_rules(
     top_dir: str, require_spdx: bool = True, auto_fix: bool = False

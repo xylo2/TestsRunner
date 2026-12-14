@@ -48,25 +48,23 @@ ou la racine du projet) en excluant les dossiers de tests :
 * **Intégrité syntaxique IA & compacité** : rejette tout fichier `.py`, `.js`,
   `.css` ou `.html` contenant trois backticks consécutifs littéraux. Bloque
   les lignes compactées en `.py` ainsi qu'en `.js` (dès 2 instructions séparées
-  par `;` hors boucles `for`, ou > 120 caractères hors chaînes).
-* **Gabarit du code** :
+  par `;` hors boucles `for`, ou > 88 caractères hors chaînes).
+* **Gabarit du code (lignes effectives)** :
+  * Le décompte de lignes des fichiers et des fonctions exclut les
+    commentaires purs, les docstrings Python et les lignes vides.
   * *Erreur bloquante* si un fichier `.py` ou `.js` dépasse `max_file_lines`
-    (250 par défaut ; avertissement dès 210) ou si un fichier `.css` dépasse
-    350 lignes (avertissement dès 300). Aucune limite de lignes sur `.html`.
+    (250 lignes effectives par défaut ; avertissement dès 210) ou si un fichier
+    `.css` dépasse 350 lignes effectives (avertissement dès 300). Aucune limite
+    de lignes sur `.html`.
   * *Avertissement* si une fonction `.py` ou `.js` dépasse
-    `warn_function_lines` (35), et *erreur bloquante* au-delà de
-    `max_function_lines` (50).
-  * *Synthèse par étape & restitution ciblée* : le bilan émis dans la console
-    (en complément du streaming détaillé), `--report-file` et
-    `<stem>.summary.log` affiche par dossier l'état (`ok`, `non exécutés` ou
-    `ko` avec détail) des contrôles de syntaxe `.py`, tests Python, syntaxe
-    Node, tests Node et tests E2E, sans inclure le `stdout` brut des tests
-    réussis. La section `=== AVERTISSEMENTS TAILLE ===` est masquée en cas
-    d'échec et affichée uniquement en succès avec les sous-titres
-    `Fonctions à surveiller (warning > 35 lignes, max 50) :` et
-    `Fichiers à surveiller (warning >= 210 lignes, max 250) :` ; les erreurs
-    bloquantes sont séparées en `Fonctions trop longues (erreur > 50 lignes) :`
-    et `Fichiers trop longs (erreur > 250 lignes — ...) :` dans
+    `warn_function_lines` (35 lignes effectives), et *erreur bloquante*
+    au-delà de `max_function_lines` (50 lignes effectives).
+  * *Restitution ciblée des dépassements de taille* : la section
+    `=== AVERTISSEMENTS TAILLE ===` est masquée en cas d'échec (tests KO ou
+    erreurs qualité bloquantes) et affichée uniquement en cas de succès dans la
+    console, le rapport fichier et `<stem>.summary.log` ; les erreurs de taille
+    (`> 250` / `> 50` lignes) sont également séparées en sous-sections
+    `Fonctions trop longues :` et `Fichiers trop longs (...) :` dans
     `=== ERREURS QUALITÉ CODE ===`.
 
 ### 2.3. Contrôle syntaxique préalable et exécution des tests (`syntax_checker`, `env_discovery` & `suite_executor`)

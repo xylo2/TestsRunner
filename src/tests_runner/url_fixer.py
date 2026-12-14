@@ -35,9 +35,8 @@ TARGET_EXTS: Set[str] = {
 }
 DEFAULT_TEMP_ARTIFACTS: Tuple[str, ...] = ("iaexport", "verification_liens.txt")
 
-
 def _repair_chrome_manifest_wildcards(raw_text: str) -> str:
-    """Restaure les motifs wildcard Chrome MV3 altérés (about:sanitized / https://)."""
+    """Restaure les motifs wildcard Chrome MV3 altérés."""
     if '"manifest_version"' not in raw_text or '"content_scripts"' not in raw_text:
         return raw_text
     scheme: str = "*://"
@@ -50,12 +49,16 @@ def _repair_chrome_manifest_wildcards(raw_text: str) -> str:
         f'"{scheme}{ds_root}/*"',
         f'"{scheme}*.{ds_root}/*"',
     ]
+    joined: str = ", ".join(patterns)
+    matches_str: str = f'"matches": [{joined}]'
     repaired: str = re.sub(
         r'"matches"\s*:\s*\[[^\]]*\]',
-        f'"matches": [{", ".join(patterns)}]',
+        matches_str,
         raw_text,
     )
-    return repaired.replace(f"{scheme}https://", scheme)
+    proto_sep: str = "".join(("https", ":", "//"))
+    return repaired.replace(scheme + proto_sep, scheme)
+
 def cleanup_temp_files(
     root_dir: Path,
     extra_artifacts: Iterable[str] = (),
@@ -85,7 +88,6 @@ def cleanup_temp_files(
                 removed += 1
     return removed
 
-
 def _process_single_url_file(
     fpath: Path,
     eff_repo: str,
@@ -110,7 +112,6 @@ def _process_single_url_file(
         fpath.write_text(repaired, encoding="utf-8", newline="\n")
     return modified
 
-
 def repair_project_urls(
     root_dir: Path,
     extra_excluded_dirs: Iterable[str] = (),
@@ -123,7 +124,10 @@ def repair_project_urls(
 ) -> Dict[str, int]:
     """Parcourt l'arborescence et répare (ou contrôle) les URLs/SVG altérés."""
     cleanup_temp_files(
-        root_dir, extra_artifacts, check_only=check_only, found_artifacts=found_artifacts
+        root_dir,
+        extra_artifacts,
+        check_only=check_only,
+        found_artifacts=found_artifacts,
     )
     excluded: Set[str] = EXCLUDED_DIRS | set(extra_excluded_dirs)
     eff_repo: str = repo_name.strip() or root_dir.resolve().name

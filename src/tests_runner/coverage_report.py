@@ -74,6 +74,8 @@ def _collect_docstring_lines(source: str) -> Set[int]:
             end_ln: int = getattr(first, "end_lineno", first.lineno)
             doc_lines.update(range(first.lineno, end_ln + 1))
     return doc_lines
+
+
 def get_executable_lines(filepath: str) -> Set[int]:
     """Retourne les numéros de lignes de début d'instruction exécutable."""
     try:
@@ -151,7 +153,11 @@ class CoverageReporter:
                     d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
                 )
                 for fname in sorted(files):
-                    if not fname.endswith(".py") or fname.startswith("test_") or fname == "__init__.py":
+                    if (
+                        not fname.endswith(".py")
+                        or fname.startswith("test_")
+                        or fname == "__init__.py"
+                    ):
                         continue
                     full_path: str = os.path.join(curr_root, fname)
                     norm_key: str = os.path.normcase(os.path.realpath(full_path))
@@ -159,9 +165,18 @@ class CoverageReporter:
                         continue
                     seen.add(norm_key)
                     exec_lines: Set[int] = get_executable_lines(full_path)
-                    hit_lines: Set[int] = executed_by_file.get(norm_key, set()) & exec_lines
-                    rel_path: str = os.path.relpath(full_path, self.base_dir).replace("\\", "/")
-                    rows.append(CoverageRow(rel_path, len(exec_lines), len(hit_lines), sorted(exec_lines - hit_lines)))
+                    hit_lines: Set[int] = (
+                        executed_by_file.get(norm_key, set()) & exec_lines
+                    )
+                    rel_path: str = os.path.relpath(
+                        full_path, self.base_dir
+                    ).replace("\\", "/")
+                    missing_lines: List[int] = sorted(exec_lines - hit_lines)
+                    rows.append(
+                        CoverageRow(
+                            rel_path, len(exec_lines), len(hit_lines), missing_lines
+                        )
+                    )
         return rows
 
     def compute_global_rate(self, rows: List[CoverageRow]) -> float:
@@ -175,18 +190,26 @@ class CoverageReporter:
         rows: List[CoverageRow] = self.collect_rows()
         if not rows:
             return "Aucun module source mesurable pour la couverture.", 100.0
-        header: str = f"{'Fichier':<45} {'Stmts':>6} {'Miss':>6} {'Couv.':>7}  Lignes manquantes"
+        header: str = (
+            f"{'Fichier':<45} {'Stmts':>6} {'Miss':>6} {'Couv.':>7}  "
+            "Lignes manquantes"
+        )
         lines: List[str] = ["=== RAPPORT DE COUVERTURE ===", header, "-" * 85]
         tot_exec: int = sum(r.executable for r in rows)
         tot_cov: int = sum(r.covered for r in rows)
         for row in rows:
             miss_preview: str = format_line_ranges(row.missing)
+            miss_cnt: int = row.executable - row.covered
             lines.append(
-                f"{row.rel_path:<45} {row.executable:>6} {row.executable - row.covered:>6} "
+                f"{row.rel_path:<45} {row.executable:>6} {miss_cnt:>6} "
                 f"{row.rate:>6.1f}%  {miss_preview}"
             )
         global_rate: float = self.compute_global_rate(rows)
-        lines.extend(["-" * 85, f"{'TOTAL':<45} {tot_exec:>6} {tot_exec - tot_cov:>6} {global_rate:>6.1f}%"])
+        tot_miss: int = tot_exec - tot_cov
+        lines.extend([
+            "-" * 85,
+            f"{'TOTAL':<45} {tot_exec:>6} {tot_miss:>6} {global_rate:>6.1f}%",
+        ])
         return "\n".join(lines), global_rate
 
     def format_report(self) -> str:

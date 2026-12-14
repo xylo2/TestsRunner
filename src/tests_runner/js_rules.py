@@ -18,7 +18,8 @@ JS_CONTROL_WORDS: Set[str] = {
 JS_STRING_RE = re.compile(
     r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`'
 )
-MAX_JS_CODE_LEN: int = 120
+MAX_JS_CODE_LEN: int = 88
+
 
 def extract_js_func_name(line: str) -> str:
     """Retourne le nom de la fonction déclarée sur line, ou chaîne vide."""
@@ -29,6 +30,7 @@ def extract_js_func_name(line: str) -> str:
         if grp and grp not in JS_CONTROL_WORDS:
             return grp
     return ""
+
 
 def _has_preceding_comment(lines: List[str], func_idx: int) -> bool:
     """Indique si un commentaire précède immédiatement func_idx."""
@@ -74,6 +76,7 @@ def apply_js_auto_fix(
     with open(full_path, "w", encoding="utf-8", newline="\n") as f_out:
         f_out.write(new_source)
     return new_source
+
 
 def audit_js_source(
     source: str, rel_path: str, violations: List[str]

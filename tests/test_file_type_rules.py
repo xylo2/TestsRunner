@@ -11,7 +11,7 @@ from tests_runner.code_size_checker import check_directory_sizes
 
 
 class TestFileTypeRules(unittest.TestCase):
-    """Vérifie les règles .html, .css et .js validées."""
+    """Vérifie les règles .html, .css, .js et le décompte effectif."""
 
     def test_html_has_no_max_lines_and_blocks_backticks_only(self) -> None:
         """Autorise un .html long sans SPDX mais bloque les 3 backticks."""
@@ -60,6 +60,38 @@ class TestFileTypeRules(unittest.TestCase):
             compact: list[str] = check_directory_rules(tmp, require_spdx=True)
             self.assertEqual(len(compact), 1)
             self.assertIn("compactée", compact[0])
+
+    def test_effective_line_count_ignores_comments_docstrings_and_blanks(self) -> None:
+        """Exclut commentaires, docstrings et lignes vides des seuils de taille."""
+        with tempfile.TemporaryDirectory() as tmp:
+            py_code: str = (
+                '"""Docstring module sur plusieurs lignes.\n'
+                "Deuxieme ligne.\n"
+                '"""\n\n'
+                "# Commentaire explicatif\n"
+                "def sample() -> int:\n"
+                '    """Docstring fonction.\n'
+                "    Detail.\n"
+                '    """\n'
+                "    # Commentaire interne\n\n"
+                "    x: int = 1\n"
+                "    return x\n"
+            )
+            Path(tmp, "mod.py").write_text(py_code, encoding="utf-8")
+            js_code: str = (
+                "/* Bloc commentaire\n   multiligne */\n\n"
+                "// Commentaire simple\n"
+                "function demo() {\n"
+                "  // Ligne ignoree\n\n"
+                "  return 1;\n"
+                "}\n"
+            )
+            Path(tmp, "mod.js").write_text(js_code, encoding="utf-8")
+            f_errs, f_warns, fn_errs = check_directory_sizes(
+                tmp, max_file_lines=4, warn_func_lines=3,
+                max_func_lines=3, warn_file_lines=4,
+            )
+            self.assertEqual((f_errs, f_warns, fn_errs), ([], [], []))
 
 
 if __name__ == "__main__":

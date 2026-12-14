@@ -49,6 +49,8 @@ def _ensure_coverage_installed(venv_py: str) -> None:
     )
     if check_res.returncode != 0:
         subprocess.run([venv_py, "-m", "pip", "install", "coverage>=7.0"], check=True)
+
+
 def _install_venv_deps(
     venv_py: str, project_root: str, pyproject: str, req_txt: str
 ) -> None:
@@ -71,7 +73,9 @@ def _install_venv_deps(
     subprocess.run([venv_py, "-m", "pip", "install", "--upgrade", "pip"], check=True)
     is_pkg, has_dev = _pyproject_package_info(pyproject)
     if is_pkg:
-        subprocess.run([venv_py, "-m", "pip", "install", "-e", project_root], check=True)
+        subprocess.run(
+            [venv_py, "-m", "pip", "install", "-e", project_root], check=True
+        )
         if has_dev:
             subprocess.run(
                 [venv_py, "-m", "pip", "install", "-e", f"{project_root}[dev]"],
@@ -109,6 +113,8 @@ def resolve_venv_python(project_root: str) -> Optional[str]:
     if os.path.normcase(os.path.abspath(existing)) != curr_exe:
         return existing
     return None
+
+
 def copy_to_clipboard(text: str) -> None:
     """Copie text dans le presse-papier système via tkinter."""
     try:
