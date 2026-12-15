@@ -11,3 +11,5 @@ coverage.txt
 report.txt
 .vscode/
 .idea/
+ci_report.txt
+ci_coverage.txt
