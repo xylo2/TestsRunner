@@ -1,5 +1,7 @@
 # TestsRunner (`tests_runner`)
 
+[![CI](https://github.com/xylo2/TestsRunner/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/xylo2/TestsRunner/actions/workflows/ci.yml)
+
 **TestsRunner** est une librairie Python autonome (zéro dépendance externe)
 conçue pour unifier l'exécution des tests automatisés, la réparation
 systématique des URLs en amont des tests, les contrôles de qualité dédiés
