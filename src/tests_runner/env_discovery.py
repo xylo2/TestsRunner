@@ -49,8 +49,6 @@ def _ensure_coverage_installed(venv_py: str) -> None:
     )
     if check_res.returncode != 0:
         subprocess.run([venv_py, "-m", "pip", "install", "coverage>=7.0"], check=True)
-
-
 def _install_venv_deps(
     venv_py: str, project_root: str, pyproject: str, req_txt: str
 ) -> None:
@@ -113,8 +111,6 @@ def resolve_venv_python(project_root: str) -> Optional[str]:
     if os.path.normcase(os.path.abspath(existing)) != curr_exe:
         return existing
     return None
-
-
 def copy_to_clipboard(text: str) -> None:
     """Copie text dans le presse-papier système via tkinter."""
     try:
@@ -154,9 +150,13 @@ def discover_project_suites(
     suites: List[Tuple[str, str, str]] = []
     if isinstance(configured, list) and configured:
         for sub in configured:
-            tests_dir: str = os.path.join(project_root, sub, "tests")
-            if os.path.isdir(tests_dir):
-                suites.append((sub, tests_dir, project_root))
+            nested_tests: str = os.path.join(project_root, sub, "tests")
+            direct_dir: str = os.path.join(project_root, sub)
+            if os.path.isdir(nested_tests):
+                suites.append((sub, nested_tests, project_root))
+            elif os.path.isdir(direct_dir):
+                lbl: str = os.path.basename(project_root) if sub == "tests" else sub
+                suites.append((lbl, direct_dir, project_root))
         return suites
     root_tests: str = os.path.join(project_root, "tests")
     if os.path.isdir(root_tests):
