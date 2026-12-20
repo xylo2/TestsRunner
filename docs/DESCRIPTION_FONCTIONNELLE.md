@@ -19,10 +19,14 @@ deux familles de régressions apparaissent fréquemment :
 
 ## 2. Périmètre fonctionnel
 
-### 2.1. Assainissement préalable des URLs, SVG et artefacts (`url_fixer`)
+### 2.1. Assainissement préalable & formatage Python (`url_fixer` & `code_formatter`)
 Exécuté systématiquement en amont de toute suite de tests sur l'arborescence
 du projet cible (en ignorant `.git`, `.venv`, `node_modules`, `build`, `dist`
 ainsi que `extra_excluded_dirs`) :
+* **Formatage Python automatique (`code_formatter`)** : en lancement local
+  (désactivé en mode `--audit-only`, `--no-format` ou `auto_format = false`),
+  exécute `ruff format --line-length 88` (ou `black --line-length 88` en
+  repli s'il est installé dans `.venv` ou le `PATH`) avant l'audit statique.
 * **Purge des artefacts temporaires** : supprime à la racine `iaexport`,
   `verification_liens.txt` et tout fichier déclaré dans `temp_artifacts`,
   ainsi que tous les fichiers `.tmp_shared_*` dans l'arborescence.
@@ -100,8 +104,13 @@ ou la racine du projet) en excluant les dossiers de tests :
   `WATCH_CLIPBOARD_FAILED_TESTS`) est fourni, filtre récursivement l'arbre
   `unittest.TestSuite` sur les identifiants demandés.
 
-### 2.4. Mesure de couverture (`coverage_report` & `coverage_combiner`)
-* Chaque worker isolé enregistre sa propre base `.coverage.<pid>.<uuid>`
-  ciblant explicitement `source_dirs` (`config_file=False`), puis
-  `ClipboardTestRunner` fusionne l'ensemble via `cov.combine(strict=False)`
-  avant de calculer le taux global et de vérifier `--min-coverage`.
+### 2.4. Mesure de couverture & diagnostic CI (`coverage_report`, `coverage_combiner` & `github_ci_logs`)
+* **Couverture combinée** : chaque worker isolé enregistre sa propre base
+  `.coverage.<pid>.<uuid>` ciblant explicitement `source_dirs`
+  (`config_file=False`), puis `ClipboardTestRunner` fusionne l'ensemble via
+  `cov.combine(strict=False)` avant de calculer le taux global et de vérifier
+  `--min-coverage`.
+* **Diagnostic GitHub Actions (`github_ci_logs`)** : l'option `--ci-logs`
+  (ou `fetch_latest_failed_ci_logs`) déduit automatiquement `owner/repo`
+  depuis `git remote get-url origin`, récupère les derniers runs en échec et
+  extrait les lignes d'erreur depuis les journaux ZIP des jobs KO.

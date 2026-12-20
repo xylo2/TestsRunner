@@ -4,25 +4,32 @@
 
 **TestsRunner** est une librairie Python autonome (zéro dépendance externe)
 conçue pour unifier l'exécution des tests automatisés, la réparation
-systématique des URLs en amont des tests, les contrôles de qualité dédiés
-aux workflows assistés par IA et la mesure de couverture sur plusieurs projets.
+systématique des URLs en amont des tests, le formatage Python, la chaîne
+TypeScript, les contrôles qualité dédiés aux workflows IA et la couverture.
 
 ---
 
 ## Fonctionnalités clés
 
-* **Assainissement systématique en amont des tests** :
+* **Assainissement et formatage préalable** :
   * Réparation des schémas d'URL altérés, namespaces SVG tronqués et
-    doubles protocoles.
-  * Normalisation des domaines canoniques extensible par projet.
+    doubles protocoles (`url_fixer`).
   * Purge automatique des artefacts temporaires (`iaexport`,
     `verification_liens.txt` et fichiers configurés).
-* **Exécution multi-langages & E2E** : découverte et lancement automatique
-  des suites Python (`unittest`), JavaScript (`node --test`) et E2E
-  (`run_e2e_chromium.py` via `--e2e` ou `--e2e-strict`).
-* **Affichage unifié & journalisation console** : streaming en direct
-  `[idx/total]` coloré (`✔`/`✖`/`⚠`), récapitulatif final commun des
-  échecs et duplication brute sans codes ANSI via `--console-log-file`.
+  * Formatage Python automatique (`ruff format` ou `black --line-length 88`
+    avant audit en local, désactivable via `--no-format` ou `auto_format`).
+* **Exécution multi-langages, TypeScript & E2E** :
+  * Détection automatique de `package.json` dans chaque suite et exécution
+    en cascade `npm run typecheck` -> `npm run build` -> `node --test`
+    (`ts_builder`).
+  * Découverte et lancement automatique des suites Python (`unittest`),
+    JavaScript (`node --test`) et E2E (`run_e2e_chromium.py` via `--e2e`
+    ou `--e2e-strict`).
+* **Affichage unifié, journalisation & CI GitHub Actions** :
+  * Streaming en direct `[idx/total]` coloré (`✔`/`✖`/`⚠`), récapitulatif
+    final commun et génération de `<stem>.summary.log` via
+    `--console-log-file`.
+  * Extraction des derniers workflows GitHub Actions en échec via `--ci-logs`.
 * **Relance ciblée** : filtrage rapide des seuls tests en échec via
   `--failed-tests`.
 * **Audit qualité statique (AST & regex)** :
@@ -35,7 +42,6 @@ aux workflows assistés par IA et la mesure de couverture sur plusieurs projets.
   modules standard `trace`, `ast` et `tokenize` (avec seuil `--min-coverage`).
 * **Intégration presse-papier & CI/IDE** : copie automatique du diagnostic
   tronqué en cas d'erreur et génération de rapports fichiers.
-
 ---
 
 ## Installation
@@ -61,6 +67,7 @@ pip install git+https://github.com/xylo2/TestsRunner.git
 ~~~powershell
 run-tests-clip --no-clipboard --report-file rapport.txt --coverage-file cov.txt --console-log-file console.log
 ~~~
+
 ### 2. Via le point d'entrée d'un projet (`tools/run_tests_clip.py`)
 
 ~~~python
@@ -84,6 +91,7 @@ if __name__ == "__main__":
 source_dirs = ["src"]
 suites = ["watch_clipboard", "export", "ChromeAI"]
 require_spdx = true
+auto_format = true
 fail_on_warnings = false
 min_coverage = 85.0
 max_file_lines = 250
