@@ -48,15 +48,52 @@ def parse_failed_tests_arg(raw_arg: str) -> List[str]:
         for part in sep_norm.split()
         if (tok := _normalize_test_token(part))
     ]
-def _parse_simple_toml(text: str) -> Dict[str, Any]:
-    """Parse minimaliste de [tool.tests-runner] pour Python < 3.11."""
-    result: Dict[str, Any] = {}
-    section: str = ""
+
+
+def _merge_multiline_arrays(text: str) -> List[str]:
+    """Fusionne les déclarations de tableaux TOML multi-lignes en une ligne."""
+    merged: List[str] = []
+    acc: str = ""
+    depth: int = 0
     for raw_line in text.splitlines():
         head_part, _, _ = raw_line.partition("#")
         line: str = head_part.strip()
         if not line:
             continue
+        if depth > 0:
+            acc = f"{acc} {line}"
+            depth += line.count("[") - line.count("]")
+            if depth <= 0:
+                merged.append(acc)
+                acc = ""
+                depth = 0
+            continue
+        if "=" in line and line.count("[") > line.count("]"):
+            acc = line
+            depth = line.count("[") - line.count("]")
+        else:
+            merged.append(line)
+    if acc:
+        merged.append(acc)
+    return merged
+
+
+def _parse_scalar_or_list(raw_val: str) -> Any:
+    """Convertit une valeur TOML scalaire ou liste en objet Python."""
+    if raw_val.lower() in ("true", "false"):
+        return raw_val.lower() == "true"
+    cleaned: str = re.sub(r",\s*\]", "]", raw_val)
+    try:
+        return ast.literal_eval(cleaned)
+    except (ValueError, SyntaxError):
+        return raw_val.strip("\"'")
+
+
+def _parse_simple_toml(text: str) -> Dict[str, Any]:
+    """Parse minimaliste de [tool.tests-runner] pour Python < 3.11."""
+    result: Dict[str, Any] = {}
+    section: str = ""
+    for line in _merge_multiline_arrays(text):
         if line.startswith("[") and line.endswith("]"):
             section = line.lstrip("[").rstrip("]").strip()
             continue
@@ -64,14 +101,7 @@ def _parse_simple_toml(text: str) -> Dict[str, Any]:
             continue
         key_raw, _, val_part = line.partition("=")
         key: str = key_raw.strip().strip("\"'")
-        raw_val: str = val_part.strip()
-        if raw_val.lower() in ("true", "false"):
-            val: Any = raw_val.lower() == "true"
-        else:
-            try:
-                val = ast.literal_eval(raw_val)
-            except (ValueError, SyntaxError):
-                val = raw_val.strip("\"'")
+        val: Any = _parse_scalar_or_list(val_part.strip())
         if section == "tool.tests-runner":
             result[key] = val
         elif section == "tool.tests-runner.canonical_domains":
@@ -81,17 +111,23 @@ def _parse_simple_toml(text: str) -> Dict[str, Any]:
     return result
 
 
-def load_project_config(project_root: str) -> Dict[str, Any]:
-    """Charge la section [tool.tests-runner] du pyproject.toml si présente."""
-    pyproject_path: str = os.path.join(project_root, "pyproject.toml")
+def read_full_toml(pyproject_path: str) -> Dict[str, Any]:
+    """Lit un fichier pyproject.toml complet via tomllib si disponible."""
     if not os.path.isfile(pyproject_path):
         return {}
     try:
         if tomllib is not None:
             with open(pyproject_path, "rb") as f_in:
-                data = tomllib.load(f_in)
-            return dict(data.get("tool", {}).get("tests-runner", {}))
+                return dict(tomllib.load(f_in))
         raw_txt: str = Path(pyproject_path).read_text(encoding="utf-8")
-        return _parse_simple_toml(raw_txt)
+        return {"tool": {"tests-runner": _parse_simple_toml(raw_txt)}}
     except Exception:
         return {}
+
+
+def load_project_config(project_root: str) -> Dict[str, Any]:
+    """Charge la section [tool.tests-runner] du pyproject.toml si présente."""
+    pyproject_path: str = os.path.join(project_root, "pyproject.toml")
+    data: Dict[str, Any] = read_full_toml(pyproject_path)
+    section = data.get("tool", {}).get("tests-runner", {})
+    return dict(section) if isinstance(section, dict) else {}

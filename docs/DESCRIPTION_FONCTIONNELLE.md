@@ -76,7 +76,13 @@ ou la racine du projet) en excluant les dossiers de tests :
     `Fonctions trop longues :` et `Fichiers trop longs (...) :` dans
     `=== ERREURS QUALITÉ CODE ===`.
 
-### 2.3. Contrôle syntaxique préalable et exécution des tests (`syntax_checker`, `env_discovery` & `suite_executor`)
+### 2.3. Chaîne TypeScript, contrôle syntaxique et exécution (`ts_builder`, `syntax_checker`, `env_discovery` & `suite_executor`)
+* **Vérification et build TypeScript en cascade (`ts_builder`)** :
+  * Détecte automatiquement `package.json` dans chaque suite et exécute
+    `npm run typecheck` puis `npm run build` lorsqu'ils sont déclarés.
+  * Arrêt en cascade : si `typecheck` échoue, ni `build` ni les tests Node.js
+    ne sont lancés ; si `build` échoue, les tests Node.js ne sont pas lancés.
+  * Chaque erreur est journalisée dans le suivi par étape et dans `<stem>.summary.log`.
 * **Garde-fou syntaxique bloquant (actif même avec `--skip-audit`)** :
   * *Python* : analyse chaque fichier `.py` des dossiers sources et de la suite
     via `ast.parse` sans exécuter le code ; en cas d'erreur, la suite Python
@@ -86,7 +92,7 @@ ou la racine du projet) en excluant les dossiers de tests :
     `15.0` s) ; en cas d'échec, la suite Node.js n'est pas lancée.
 * **Bascule d'environnement** : relance automatiquement via l'exécutable
   `.venv` / `venv` du projet (ou de son répertoire parent) s'il n'est pas
-  déjà actif, et localise `node` dans `.venv` ou le `PATH`.
+  déjà actif, et localise `node` et `npm` dans `.venv` ou le `PATH`.
 * **Exécution isolée `core` / `gui`** : sépare les tests purs et les tests
   Tkinter en deux workers parallèles avec diffusion en direct et protection
   anti-blocage (`STALL_TIMEOUT_SEC`).

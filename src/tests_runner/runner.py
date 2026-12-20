@@ -25,10 +25,16 @@ from tests_runner.env_discovery import (
     discover_project_suites,
     resolve_venv_python,
 )
-from tests_runner.stage_tracker import StageTracker, execute_all_suites
+from tests_runner.stage_tracker import (
+    ExecutionContext,
+    StageTracker,
+    execute_all_suites,
+)
 from tests_runner.suite_delegates import run_node_tests, run_unittest_suite
 from tests_runner.suite_helpers import truncate_diagnostic
 from tests_runner.syntax_checker import check_node_syntax
+
+
 class ClipboardTestRunner:
     """Exécute la réparation d'URLs, les audits et les suites de tests."""
 
@@ -73,6 +79,20 @@ class ClipboardTestRunner:
             self.min_coverage = float(cfg_min)
         else:
             self.min_coverage = None
+
+    @property
+    def execution_context(self) -> ExecutionContext:
+        """Construit le contrat typé transmis aux étapes d'exécution."""
+        return ExecutionContext(
+            project_root=self.project_root,
+            config=self.config,
+            stages=self.stages,
+            failed_names=self.failed_names,
+            failed_tests=self.failed_tests,
+            run_e2e=self.run_e2e,
+            e2e_strict=self.e2e_strict,
+        )
+
     def _execute_suites(
         self,
         v8_cov_dir: Optional[str] = None,
@@ -81,7 +101,7 @@ class ClipboardTestRunner:
     ) -> Tuple[int, int, List[str]]:
         """Délègue l'exécution des suites Python, Node.js et E2E."""
         return execute_all_suites(
-            self,
+            self.execution_context,
             v8_cov_dir=v8_cov_dir,
             cov_data_file=cov_data_file,
             cov_sources=cov_sources,
@@ -128,10 +148,29 @@ class ClipboardTestRunner:
             self.report_file, self.use_clipboard, self.clipboard_fn,
             truncate_diagnostic, stage_lines=self.stages.lines,
         )
+
     def run(self) -> int:
         """Exécute le cycle complet et retourne 0 si succès, 1 sinon."""
         with ConsoleLogSession(self.console_log_file):
             return self._run_inner()
+
+
+def _strip_console_log_args(argv: List[str]) -> List[str]:
+    """Retire les options --console-log(-file) existantes avant relance."""
+    cleaned: List[str] = []
+    skip_next: bool = False
+    for tok in argv:
+        if skip_next:
+            skip_next = False
+            continue
+        if tok in ("--console-log", "--console-log-file"):
+            skip_next = True
+            continue
+        if tok.startswith(("--console-log=", "--console-log-file=")):
+            continue
+        cleaned.append(tok)
+    return cleaned
+
 
 def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
     """Analyse les arguments CLI et exécute ClipboardTestRunner."""
@@ -141,7 +180,8 @@ def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
     venv_py = resolve_venv_python(os.path.abspath(project_root))
     if venv_py and not os.environ.get("TESTS_RUNNER_VENV_ACTIVE"):
         env = {**os.environ, "TESTS_RUNNER_VENV_ACTIVE": "1"}
-        cmd = [venv_py, os.path.abspath(sys.argv[0]), *raw_argv]
+        forwarded: List[str] = _strip_console_log_args(raw_argv)
+        cmd = [venv_py, os.path.abspath(sys.argv[0]), *forwarded]
         if console_log:
             cmd.extend(["--console-log-file", console_log])
         proc = subprocess.run(cmd, cwd=project_root, env=env, check=False)
@@ -161,6 +201,7 @@ def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
         run_e2e=args.e2e,
         e2e_strict=args.e2e_strict,
     ).run()
+
 
 def main() -> int:
     """Point d'entrée console script installé via pyproject.toml."""

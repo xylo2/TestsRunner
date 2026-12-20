@@ -19,12 +19,15 @@ Fonctions et classes publiques principales du module `tests_runner` :
   exécute la suite Python en streaming coloré `[idx/total]` avec pictos `✔`/`✖`/`⚠`.
 * `run_node_tests(tests_dir, label="node", test_filter=None, v8_cov_dir="", runner_fn=None, failed_collector=None)` :
   exécute les fichiers `*.test.js` avec affichage en direct et collecte des échecs.
-* Contrôle syntaxique préalable bloquant (`tests_runner.syntax_checker`, réexporté dans `tests_runner`) :
-  `check_python_syntax(scan_dirs, base_dir) -> Tuple[int, List[str]]` (`ast.parse`),
-  `check_node_syntax(scan_dirs, base_dir, node_bin=None) -> Tuple[int, List[str]]`
-  (`node --check`, timeout `15.0` s) et `has_node_test_files(tests_dir) -> bool`.
-  Exécuté avant chaque suite Python et Node.js (y compris avec `--skip-audit`) : en cas
-  d'erreur syntaxique, la suite concernée n'est pas lancée et retourne en échec.
+* Chaîne TypeScript & contrôle syntaxique préalable (`tests_runner.ts_builder`,
+  `tests_runner.syntax_checker`) :
+  - Détecte automatiquement `package.json` dans chaque suite et exécute en cascade
+    `npm run typecheck` puis `npm run build` s'ils sont déclarés (arrêt immédiat
+    en cascade : `typecheck` KO bloque `build` et les tests Node.js ; `build` KO
+    bloque les tests Node.js ; erreurs remontées dans `<stem>.summary.log`).
+  - `check_python_syntax(scan_dirs, base_dir) -> Tuple[int, List[str]]` (`ast.parse`),
+    `check_node_syntax(scan_dirs, base_dir, node_bin=None) -> Tuple[int, List[str]]`
+    (`node --check`, timeout `15.0` s) et `has_node_test_files(tests_dir) -> bool`.
 * `ConsoleLogSession`, `strip_ansi`, `run_e2e_suite`, `find_e2e_script` :
   journalisation brute de la console sans codes ANSI et exécution des suites E2E.
 * Fonctions d'audit et de maintenance : `check_directory_rules`, `check_directory_sizes`,
@@ -38,7 +41,6 @@ Fonctions et classes publiques principales du module `tests_runner` :
   pour fichiers `.py`/`.js` (`210`/`250`), `.css` (`300`/`350`), E2E `run_e2e_chromium.py`
   et `e2e/` (`300`/`400`), tests unitaires (`350`/`450` fichier, `60`/`90` fonction/test),
   fonctions sources (`35`/`50`), et aucune limite de lignes sur `.html`.
-
 ## Options CLI et configuration (`pyproject.toml`)
 
 Le lanceur expose les options en ligne de commande suivantes :

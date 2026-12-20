@@ -8,7 +8,7 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-from tests_runner.config_loader import load_project_config
+from tests_runner.config_loader import load_project_config, read_full_toml
 from tests_runner.url_fixer import repair_project_urls
 
 
@@ -28,18 +28,20 @@ def _find_existing_venv_python(project_root: str) -> Optional[str]:
 
 def _pyproject_package_info(pyproject: str) -> Tuple[bool, bool]:
     """Indique si pyproject.toml définit un paquet installable et un extra dev."""
+    data: Dict[str, Any] = read_full_toml(pyproject)
+    if data:
+        is_pkg: bool = "project" in data or "build-system" in data
+        proj = data.get("project")
+        opt_deps = proj.get("optional-dependencies") if isinstance(proj, dict) else {}
+        has_dev: bool = isinstance(opt_deps, dict) and "dev" in opt_deps
+        return is_pkg, has_dev
     if not os.path.isfile(pyproject):
         return False, False
     try:
         raw_txt: str = Path(pyproject).read_text(encoding="utf-8")
     except OSError:
         return False, False
-    is_pkg: bool = "[project]" in raw_txt or "[build-system]" in raw_txt
-    has_dev: bool = (
-        "[project.optional-dependencies]" in raw_txt
-        and "dev" in raw_txt.split("[project.optional-dependencies]", 1)[1]
-    )
-    return is_pkg, has_dev
+    return "[project]" in raw_txt or "[build-system]" in raw_txt, False
 
 
 def _ensure_coverage_installed(venv_py: str) -> None:
@@ -49,6 +51,8 @@ def _ensure_coverage_installed(venv_py: str) -> None:
     )
     if check_res.returncode != 0:
         subprocess.run([venv_py, "-m", "pip", "install", "coverage>=7.0"], check=True)
+
+
 def _install_venv_deps(
     venv_py: str, project_root: str, pyproject: str, req_txt: str
 ) -> None:
@@ -111,6 +115,8 @@ def resolve_venv_python(project_root: str) -> Optional[str]:
     if os.path.normcase(os.path.abspath(existing)) != curr_exe:
         return existing
     return None
+
+
 def copy_to_clipboard(text: str) -> None:
     """Copie text dans le presse-papier système via tkinter."""
     try:

@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Utilisateur_A
 """Collecte des états par étape et exécution orchestrée des suites."""
 
+from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from tests_runner.diagnostic_compact import format_stage_line
@@ -16,6 +17,7 @@ from tests_runner.syntax_checker import (
     check_python_syntax,
     has_node_test_files,
 )
+from tests_runner.ts_builder import run_ts_checks_and_build
 
 
 class StageTracker:
@@ -54,6 +56,8 @@ class StageTracker:
         prefixes = (
             "tests sur la syntaxe des fichiers .py",
             "tests python",
+            "vérification TypeScript",
+            "build TypeScript",
             "tests sur la syntaxe node",
             "tests node",
         )
@@ -61,8 +65,38 @@ class StageTracker:
             for pfx in prefixes:
                 self.add(f"{pfx} ({label})", "non exécutés")
         self.add("tests e2e", "non exécutés")
+
+
+@dataclass
+class ExecutionContext:
+    """Contrat typé partagé entre l'orchestrateur et chaque étape de suite."""
+
+    project_root: str
+    config: Dict[str, Any] = field(default_factory=dict)
+    stages: StageTracker = field(default_factory=StageTracker)
+    failed_names: List[str] = field(default_factory=list)
+    failed_tests: List[str] = field(default_factory=list)
+    run_e2e: bool = False
+    e2e_strict: bool = False
+
+
+def _coerce_context(target: Any) -> ExecutionContext:
+    """Convertit un runner ou contexte en ExecutionContext typé."""
+    if isinstance(target, ExecutionContext):
+        return target
+    return ExecutionContext(
+        project_root=target.project_root,
+        config=target.config,
+        stages=target.stages,
+        failed_names=target.failed_names,
+        failed_tests=target.failed_tests,
+        run_e2e=bool(target.run_e2e),
+        e2e_strict=bool(target.e2e_strict),
+    )
+
+
 def _run_python_stage(
-    runner: Any,
+    ctx: ExecutionContext,
     label: str,
     tests_dir: str,
     top_dir: str,
@@ -74,31 +108,31 @@ def _run_python_stage(
     """Vérifie la syntaxe Python puis exécute la suite unittest."""
     _, py_errs = check_python_syntax(
         [*scan_dirs, tests_dir],
-        runner.project_root,
+        ctx.project_root,
     )
     syn_lbl = f"tests sur la syntaxe des fichiers .py ({label})"
     py_lbl = f"tests python ({label})"
     if py_errs:
-        runner.failed_names.append(f"[{label}] syntaxe Python")
+        ctx.failed_names.append(f"[{label}] syntaxe Python")
         detail = "\n".join(f"  - {err}" for err in py_errs)
-        runner.stages.add(syn_lbl, "ko", detail)
-        runner.stages.add(py_lbl, "non exécutés")
+        ctx.stages.add(syn_lbl, "ko", detail)
+        ctx.stages.add(py_lbl, "non exécutés")
         hdr = f"=== SYNTAXE PYTHON KO {label} ({len(py_errs)}) ==="
         return 1, 1, f"{hdr}\n{detail}"
-    runner.stages.add(syn_lbl, "ok")
-    fail_warn = bool(runner.config.get("fail_on_warnings", False))
+    ctx.stages.add(syn_lbl, "ok")
+    fail_warn = bool(ctx.config.get("fail_on_warnings", False))
     run_cnt, fail_cnt, diag = py_runner(
         tests_dir,
         top_dir,
         label,
-        test_filter=runner.failed_tests or None,
+        test_filter=ctx.failed_tests or None,
         cov_data_file=cov_data_file,
         cov_sources=cov_sources,
-        failed_collector=runner.failed_names,
+        failed_collector=ctx.failed_names,
     )
     if fail_warn and fail_cnt == 0 and "=== WARNINGS " in diag:
         fail_cnt += 1
-    runner.stages.record_outcome(
+    ctx.stages.record_outcome(
         py_lbl,
         run_cnt,
         fail_cnt,
@@ -106,8 +140,10 @@ def _run_python_stage(
         allow_skipped=True,
     )
     return run_cnt, fail_cnt, diag
+
+
 def _run_node_stage(
-    runner: Any,
+    ctx: ExecutionContext,
     label: str,
     tests_dir: str,
     scan_dirs: List[str],
@@ -115,31 +151,36 @@ def _run_node_stage(
     node_checker: Callable[..., Tuple[int, List[str]]],
     node_runner: Callable[..., Tuple[int, int, str]],
 ) -> Tuple[int, int, str]:
-    """Vérifie la syntaxe Node.js puis exécute les tests *.test.js."""
+    """Vérifie/compile TypeScript, contrôle la syntaxe et lance Node.js."""
     syn_lbl = f"tests sur la syntaxe node ({label})"
     js_st = f"tests node ({label})"
+    ts_ok, ts_diag = run_ts_checks_and_build(ctx, label, tests_dir)
+    if not ts_ok:
+        ctx.stages.add(syn_lbl, "non exécutés")
+        ctx.stages.add(js_st, "non exécutés")
+        return 1, 1, ts_diag
     if not has_node_test_files(tests_dir):
-        runner.stages.add(syn_lbl, "non exécutés")
-        runner.stages.add(js_st, "non exécutés")
+        ctx.stages.add(syn_lbl, "non exécutés")
+        ctx.stages.add(js_st, "non exécutés")
         return 0, 0, ""
     js_label = f"{label} (JS)"
-    _, js_errs = node_checker([*scan_dirs, tests_dir], runner.project_root)
+    _, js_errs = node_checker([*scan_dirs, tests_dir], ctx.project_root)
     if js_errs:
-        runner.failed_names.append(f"[{js_label}] syntaxe Node.js")
+        ctx.failed_names.append(f"[{js_label}] syntaxe Node.js")
         detail = "\n".join(f"  - {err}" for err in js_errs)
-        runner.stages.add(syn_lbl, "ko", detail)
-        runner.stages.add(js_st, "non exécutés")
+        ctx.stages.add(syn_lbl, "ko", detail)
+        ctx.stages.add(js_st, "non exécutés")
         hdr = f"=== SYNTAXE NODE KO {js_label} ({len(js_errs)}) ==="
         return 1, 1, f"{hdr}\n{detail}"
-    runner.stages.add(syn_lbl, "ok")
+    ctx.stages.add(syn_lbl, "ok")
     run_cnt, fail_cnt, diag = node_runner(
         tests_dir,
         js_label,
         v8_cov_dir=v8_cov_dir,
-        test_filter=runner.failed_tests or None,
-        failed_collector=runner.failed_names,
+        test_filter=ctx.failed_tests or None,
+        failed_collector=ctx.failed_names,
     )
-    runner.stages.record_outcome(js_st, run_cnt, fail_cnt, diag=diag)
+    ctx.stages.record_outcome(js_st, run_cnt, fail_cnt, diag=diag)
     return run_cnt, fail_cnt, diag
 
 
@@ -153,41 +194,42 @@ def execute_all_suites(
     node_runner: Callable[..., Tuple[int, int, str]] = run_node_tests,
 ) -> Tuple[int, int, List[str]]:
     """Exécute toutes les suites Python, Node.js et E2E."""
+    ctx: ExecutionContext = _coerce_context(runner)
     total_tests = 0
     total_failed = 0
     blocks: List[str] = []
-    scan_dirs = resolve_scan_dirs(runner.project_root, runner.config)
+    scan_dirs = resolve_scan_dirs(ctx.project_root, ctx.config)
     for label, tests_dir, top_dir in discover_project_suites(
-        runner.project_root,
-        runner.config,
+        ctx.project_root,
+        ctx.config,
     ):
         r_cnt, f_cnt, diag = _run_python_stage(
-            runner, label, tests_dir, top_dir, scan_dirs,
+            ctx, label, tests_dir, top_dir, scan_dirs,
             cov_data_file, cov_sources, py_runner,
         )
         if diag:
             blocks.append(diag)
         j_cnt, j_fail, j_diag = _run_node_stage(
-            runner, label, tests_dir, scan_dirs,
+            ctx, label, tests_dir, scan_dirs,
             v8_cov_dir, node_checker, node_runner,
         )
         if j_diag:
             blocks.append(j_diag)
         total_tests += r_cnt + j_cnt
         total_failed += f_cnt + j_fail
-    if runner.run_e2e and total_failed == 0:
+    if ctx.run_e2e and total_failed == 0:
         e_cnt, e_fail, e_diag = run_e2e_suite(
-            runner.project_root,
-            strict=runner.e2e_strict,
-            failed_collector=runner.failed_names,
+            ctx.project_root,
+            strict=ctx.e2e_strict,
+            failed_collector=ctx.failed_names,
         )
         total_tests += e_cnt
         total_failed += e_fail
         if e_diag:
             blocks.append(e_diag)
-        runner.stages.record_outcome(
+        ctx.stages.record_outcome(
             "tests e2e", e_cnt, e_fail, diag=e_diag, allow_skipped=True
         )
     else:
-        runner.stages.add("tests e2e", "non exécutés")
+        ctx.stages.add("tests e2e", "non exécutés")
     return total_tests, total_failed, blocks

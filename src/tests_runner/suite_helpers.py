@@ -14,6 +14,7 @@ import warnings
 MAX_DIAG_CHARS: int = 12000
 _DOTS_LINE_RE = re.compile(r"^[.FEsu]+$")
 
+
 def find_node_binary(search_root: Optional[Path] = None) -> Optional[str]:
     """Recherche l'exécutable Node.js dans venv ou PATH."""
     candidates: List[Path] = []
@@ -31,6 +32,7 @@ def find_node_binary(search_root: Optional[Path] = None) -> Optional[str]:
             return str(cand)
     return shutil.which("node.exe") or shutil.which("node")
 
+
 def truncate_diagnostic(text: str, max_chars: int = MAX_DIAG_CHARS) -> str:
     """Tronque un diagnostic trop long en conservant le début et la fin."""
     if len(text) <= max_chars:
@@ -38,6 +40,7 @@ def truncate_diagnostic(text: str, max_chars: int = MAX_DIAG_CHARS) -> str:
     half: int = max_chars // 2
     omitted: int = len(text) - max_chars
     return f"{text[:half]}\n... [{omitted} caractères tronqués] ...\n{text[-half:]}"
+
 
 def _matches_target_id(full_id: str, targets: Set[str]) -> bool:
     """Vérifie si full_id correspond exactement ou par suffixe à targets."""
@@ -55,6 +58,8 @@ def _matches_target_id(full_id: str, targets: Set[str]) -> bool:
         if full_id.endswith(f".{clean_t}") or clean_t.endswith(f".{full_id}"):
             return True
     return False
+
+
 def filter_suite_by_ids(
     suite: unittest.TestSuite, test_ids: List[str]
 ) -> unittest.TestSuite:
@@ -72,12 +77,14 @@ def filter_suite_by_ids(
             filtered.addTest(item)
     return filtered
 
+
 def _strip_unittest_dots(stream_output: str) -> str:
     """Retire la ligne initiale de points (.FEsu) émise par unittest."""
     lines: List[str] = stream_output.strip().splitlines()
     if lines and _DOTS_LINE_RE.match(lines[0].strip()):
         lines.pop(0)
     return "\n".join(lines).lstrip("\r\n")
+
 
 def _format_suite_diagnostics(
     suite_label: str,
@@ -106,6 +113,8 @@ def _format_suite_diagnostics(
             + "\n".join(warn_lines)
         )
     return "\n\n".join(diag_parts)
+
+
 def file_matches_filter(filepath: str, tokens: List[str]) -> bool:
     """Vérifie si le nom ou le contenu d'un fichier JS correspond au filtre."""
     base_name: str = os.path.basename(filepath)
@@ -119,6 +128,7 @@ def file_matches_filter(filepath: str, tokens: List[str]) -> bool:
             return True
     return False
 
+
 def run_node_tests_with_runner(
     tests_dir: str,
     label: str,
@@ -127,24 +137,31 @@ def run_node_tests_with_runner(
     runner_fn: Callable[..., Any],
 ) -> Tuple[int, int, str]:
     """Exécute les fichiers *.test.js via une fonction runner injectée."""
+    from tests_runner.suite_delegates import parse_node_spec_output
+
     node_bin = find_node_binary(Path(tests_dir).resolve().parent)
     if not node_bin or not os.path.isdir(tests_dir):
         return 0, 0, ""
     files: List[str] = collect_suite_files(tests_dir, None, "", ".test.js")
     if test_filter:
-        kept: List[str] = []
-        for f_path in files:
-            if file_matches_filter(f_path, test_filter):
-                kept.append(f_path)
-        files = kept
+        files = [f for f in files if file_matches_filter(f, test_filter)]
     if not files:
         return 0, 0, ""
     pat_args: List[str] = ["--test-name-pattern", pattern] if pattern else []
-    cmd: List[str] = [node_bin, "--test", *pat_args, *files]
+    cmd: List[str] = [node_bin, "--test", "--test-reporter=spec", *pat_args, *files]
     res = runner_fn(cmd, capture_output=True, text=True)
-    if res.returncode == 0:
-        return len(files), 0, ""
-    return len(files), 1, f"ÉCHECS {label}\n{res.stderr}"
+    combined: str = "\n".join(
+        p for p in (getattr(res, "stdout", ""), getattr(res, "stderr", "")) if p
+    )
+    total, failed = parse_node_spec_output(combined)
+    if total == 0:
+        total = len(files)
+    if res.returncode == 0 and failed == 0:
+        return total, 0, ""
+    failed = max(failed, 1)
+    detail: str = combined.strip() or getattr(res, "stderr", "")
+    return total, failed, f"ÉCHECS {label} ({failed}/{total})\n{detail}"
+
 
 def build_node_filter_pattern(test_filter: Optional[List[str]]) -> Optional[str]:
     """Construit la regex --test-name-pattern depuis une liste de jetons."""
@@ -154,6 +171,7 @@ def build_node_filter_pattern(test_filter: Optional[List[str]]) -> Optional[str]
     for tok in test_filter:
         escaped.append(re.escape(tok))
     return "|".join(escaped)
+
 
 def collect_suite_files(
     tests_dir: str,
