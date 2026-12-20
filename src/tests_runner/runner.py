@@ -25,6 +25,7 @@ from tests_runner.env_discovery import (
     discover_project_suites,
     resolve_venv_python,
 )
+from tests_runner.github_ci_logs import fetch_latest_failed_ci_logs
 from tests_runner.stage_tracker import (
     ExecutionContext,
     StageTracker,
@@ -33,7 +34,6 @@ from tests_runner.stage_tracker import (
 from tests_runner.suite_delegates import run_node_tests, run_unittest_suite
 from tests_runner.suite_helpers import truncate_diagnostic
 from tests_runner.syntax_checker import check_node_syntax
-
 
 class ClipboardTestRunner:
     """Exécute la réparation d'URLs, les audits et les suites de tests."""
@@ -53,6 +53,7 @@ class ClipboardTestRunner:
         skip_audit: bool = False,
         run_e2e: bool = False,
         e2e_strict: bool = False,
+        no_format: bool = False,
         clipboard_fn: Optional[Callable[[str], None]] = None,
     ) -> None:
         """Initialise le lanceur pour le répertoire projet donné."""
@@ -70,6 +71,7 @@ class ClipboardTestRunner:
         self.skip_audit = skip_audit
         self.run_e2e = run_e2e or e2e_strict
         self.e2e_strict = e2e_strict
+        self.no_format = no_format
         self.clipboard_fn = clipboard_fn or copy_to_clipboard
         self.config: Dict[str, Any] = load_project_config(self.project_root)
         cfg_min = self.config.get("min_coverage")
@@ -119,8 +121,11 @@ class ClipboardTestRunner:
             repaired_files: List[str] = []
         else:
             audit_errors, audit_warnings, repaired_files = run_project_audits(
-                self.project_root, self.config,
-                self.auto_fix, check_only=self.audit_only,
+                self.project_root,
+                self.config,
+                self.auto_fix,
+                check_only=self.audit_only,
+                allow_format=not self.no_format,
             )
         if self.audit_only:
             total_tests, total_failed, blocks = 0, 0, []
@@ -154,7 +159,6 @@ class ClipboardTestRunner:
         with ConsoleLogSession(self.console_log_file):
             return self._run_inner()
 
-
 def _strip_console_log_args(argv: List[str]) -> List[str]:
     """Retire les options --console-log(-file) existantes avant relance."""
     cleaned: List[str] = []
@@ -171,11 +175,16 @@ def _strip_console_log_args(argv: List[str]) -> List[str]:
         cleaned.append(tok)
     return cleaned
 
-
 def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
     """Analyse les arguments CLI et exécute ClipboardTestRunner."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     args = parse_cli_args(raw_argv)
+    if args.ci_logs:
+        rc_ci, summary_ci = fetch_latest_failed_ci_logs(project_root)
+        print(summary_ci, flush=True)
+        if not args.no_clipboard:
+            copy_to_clipboard(summary_ci)
+        return rc_ci
     console_log = resolve_caller_log_path(args.console_log_file)
     venv_py = resolve_venv_python(os.path.abspath(project_root))
     if venv_py and not os.environ.get("TESTS_RUNNER_VENV_ACTIVE"):
@@ -200,8 +209,8 @@ def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
         skip_audit=args.skip_audit,
         run_e2e=args.e2e,
         e2e_strict=args.e2e_strict,
+        no_format=args.no_format,
     ).run()
-
 
 def main() -> int:
     """Point d'entrée console script installé via pyproject.toml."""

@@ -28,6 +28,12 @@ Fonctions et classes publiques principales du module `tests_runner` :
   - `check_python_syntax(scan_dirs, base_dir) -> Tuple[int, List[str]]` (`ast.parse`),
     `check_node_syntax(scan_dirs, base_dir, node_bin=None) -> Tuple[int, List[str]]`
     (`node --check`, timeout `15.0` s) et `has_node_test_files(tests_dir) -> bool`.
+* `format_python_dirs(scan_dirs, project_root, line_length=88) -> Optional[str]` :
+  formate automatiquement les sources `.py` via `ruff format` ou `black` si installé
+  avant l'audit qualité (désactivable via `--no-format` ou `auto_format = false`).
+* `fetch_latest_failed_ci_logs(project_root, repo=None, token=None, limit=3) -> Tuple[int, str]` :
+  interroge l'API GitHub Actions (`owner/repo` déduit de `origin`, jeton `GITHUB_TOKEN`,
+  `GH_TOKEN` ou `gh auth token`) et extrait le résumé des erreurs des derniers runs KO.
 * `ConsoleLogSession`, `strip_ansi`, `run_e2e_suite`, `find_e2e_script` :
   journalisation brute de la console sans codes ANSI et exécution des suites E2E.
 * Fonctions d'audit et de maintenance : `check_directory_rules`, `check_directory_sizes`,
@@ -41,11 +47,14 @@ Fonctions et classes publiques principales du module `tests_runner` :
   pour fichiers `.py`/`.js` (`210`/`250`), `.css` (`300`/`350`), E2E `run_e2e_chromium.py`
   et `e2e/` (`300`/`400`), tests unitaires (`350`/`450` fichier, `60`/`90` fonction/test),
   fonctions sources (`35`/`50`), et aucune limite de lignes sur `.html`.
+
 ## Options CLI et configuration (`pyproject.toml`)
 
 Le lanceur expose les options en ligne de commande suivantes :
 * `--fix` : insère automatiquement l'en-tête SPDX GPL v3 et les docstrings/commentaires
   minimaux manquants dans les fichiers `.py` et `.js` avant l'audit.
+* `--no-format` : désactive le formatage automatique `ruff` / `black` avant l'audit.
+* `--ci-logs` : récupère et résume les journaux des derniers workflows GitHub Actions KO.
 * `--audit-only` : exécute uniquement les contrôles qualité et vérifie en mode lecture
   seule l'absence d'URLs/SVG non normalisés ou d'artefacts temporaires (sans lancer les tests).
 * `--skip-audit` : exécute uniquement les suites de tests et la couverture en ignorant
@@ -64,7 +73,7 @@ Le lanceur expose les options en ligne de commande suivantes :
 
 Les paramètres de configuration personnalisables se définissent dans la section
 `[tool.tests-runner]` du fichier `pyproject.toml` (`source_dirs`, `suites`, `require_spdx`,
-`fail_on_warnings`, `min_coverage`, `max_file_lines`, `warn_e2e_file_lines`,
+`auto_format`, `fail_on_warnings`, `min_coverage`, `max_file_lines`, `warn_e2e_file_lines`,
 `max_e2e_file_lines`, `warn_test_file_lines`, `max_test_file_lines`,
 `warn_test_function_lines`, `max_test_function_lines`, `warn_function_lines`,
 `max_function_lines`, `extra_excluded_dirs`, `temp_artifacts`).

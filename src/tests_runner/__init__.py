@@ -5,9 +5,11 @@ Package public tests_runner : exécution de suites unittest et Node.js,
 mesure de couverture AST/trace et contrôles qualité pour dialogues IA.
 """
 
+from tests_runner.code_formatter import format_python_dirs
 from tests_runner.code_rules import check_directory_rules
 from tests_runner.code_size_checker import check_directory_sizes
 from tests_runner.coverage_report import CoverageReporter, CoverageRow
+from tests_runner.github_ci_logs import fetch_latest_failed_ci_logs
 from tests_runner.runner import ClipboardTestRunner, parse_failed_tests_arg, run_cli
 from tests_runner.suite_size_checker import (
     check_e2e_sizes,
@@ -37,6 +39,8 @@ __all__ = [
     "check_test_quality",
     "check_test_suite_sizes",
     "cleanup_temp_files",
+    "fetch_latest_failed_ci_logs",
+    "format_python_dirs",
     "has_node_test_files",
     "measure_file_effective_lines",
     "parse_failed_tests_arg",

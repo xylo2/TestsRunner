@@ -11,11 +11,12 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from tests_runner.coverage_combiner import build_combined_coverage_report
 from tests_runner.env_discovery import resolve_scan_dirs
 
-
 def parse_cli_args(raw_argv: List[str]) -> argparse.Namespace:
     """Construit le parseur CLI et retourne les arguments analysés."""
     parser = argparse.ArgumentParser(description="Lanceur de tests et audit")
     parser.add_argument("--no-clipboard", action="store_true")
+    parser.add_argument("--no-format", action="store_true")
+    parser.add_argument("--ci-logs", action="store_true")
     parser.add_argument("--fix", action="store_true")
     parser.add_argument("--audit-only", action="store_true")
     parser.add_argument("--skip-audit", action="store_true")
@@ -28,7 +29,6 @@ def parse_cli_args(raw_argv: List[str]) -> argparse.Namespace:
     parser.add_argument("--failed-tests", type=str, default="")
     parser.add_argument("--min-coverage", type=float, default=None)
     return parser.parse_args(raw_argv)
-
 
 def run_suites_with_coverage(
     project_root: str,

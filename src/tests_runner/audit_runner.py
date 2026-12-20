@@ -5,6 +5,7 @@
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
+from tests_runner.code_formatter import format_python_dirs
 from tests_runner.code_rules import check_directory_rules
 from tests_runner.code_size_checker import check_directory_sizes
 from tests_runner.e2e_runner import find_e2e_script
@@ -12,7 +13,6 @@ from tests_runner.env_discovery import discover_project_suites, resolve_scan_dir
 from tests_runner.suite_size_checker import check_e2e_sizes, check_test_suite_sizes
 from tests_runner.test_quality_checker import check_test_quality
 from tests_runner.url_fixer import repair_project_urls
-
 
 def _audit_suites_quality(
     project_root: str,
@@ -42,7 +42,6 @@ def _audit_suites_quality(
         all_errors.extend(weak_issues)
     else:
         all_warnings.extend(weak_issues)
-
 
 def _audit_source_dirs(
     project_root: str,
@@ -83,14 +82,21 @@ def _audit_source_dirs(
     all_errors.extend(e2e_f_errs + e2e_fn_errs)
     all_warnings.extend(e2e_warns)
 
-
 def run_project_audits(
     project_root: str,
     config: Dict[str, Any],
     auto_fix: bool,
     check_only: bool = False,
+    allow_format: bool = True,
 ) -> Tuple[List[str], List[str], List[str]]:
-    """Exécute le contrôle/réparation d'URLs, SPDX, tailles et qualité tests."""
+    """Exécute le formatage, la réparation d'URLs, SPDX, tailles et qualité."""
+    should_format: bool = (
+        not check_only
+        and allow_format
+        and bool(config.get("auto_format", True))
+    )
+    if should_format:
+        format_python_dirs(resolve_scan_dirs(project_root, config), project_root)
     found_artifacts: List[str] = []
     url_results: Dict[str, int] = repair_project_urls(
         Path(project_root),
