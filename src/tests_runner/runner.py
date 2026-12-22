@@ -37,6 +37,15 @@ from tests_runner.suite_helpers import truncate_diagnostic
 from tests_runner.syntax_checker import check_node_syntax
 
 
+def _ensure_utf8_console() -> None:
+    """Force l'encodage UTF-8 sur stdout et stderr (Windows cp1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
 class ClipboardTestRunner:
     """Exécute la réparation d'URLs, les audits et les suites de tests."""
 
@@ -113,7 +122,6 @@ class ClipboardTestRunner:
             node_checker=check_node_syntax,
             node_runner=run_node_tests,
         )
-
     def _run_audits_phase(self) -> Tuple[List[str], List[str], List[str]]:
         """Exécute les audits préalables sauf si --skip-audit est actif."""
         if self.skip_audit:
@@ -182,8 +190,6 @@ class ClipboardTestRunner:
         """Exécute le cycle complet et retourne 0 si succès, 1 sinon."""
         with ConsoleLogSession(self.console_log_file):
             return self._run_inner()
-
-
 def _strip_console_log_args(argv: List[str]) -> List[str]:
     """Retire les options --console-log(-file) existantes avant relance."""
     cleaned: List[str] = []
@@ -203,6 +209,7 @@ def _strip_console_log_args(argv: List[str]) -> List[str]:
 
 def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
     """Analyse les arguments CLI et exécute ClipboardTestRunner."""
+    _ensure_utf8_console()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     args = parse_cli_args(raw_argv)
     if args.ci_logs:
