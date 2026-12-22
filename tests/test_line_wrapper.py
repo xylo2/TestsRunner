@@ -22,6 +22,18 @@ from tests_runner.suite_helpers import find_node_binary
 class TestLineWrapper(unittest.TestCase):
     """Vérifie le découpage automatique Python, JS et TS <= 88 colonnes."""
 
+    def _assert_no_callable_string_and_exec(self, wrapped: str) -> dict[str, object]:
+        """Vérifie l'absence d'appel sur str dans l'AST et exécute le code."""
+        tree = ast.parse(wrapped)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                self.assertNotIsInstance(node.func, ast.JoinedStr)
+                if isinstance(node.func, ast.Constant):
+                    self.assertNotIsInstance(node.func.value, str)
+        ns: dict[str, object] = {}
+        exec(compile(tree, "<test_line_wrapper>", "exec"), ns)
+        return ns
+
     def test_wraps_python_long_string_fstring_docstring_and_comment(self) -> None:
         """Découpe chaîne, f-string, docstring et commentaire en validant AST."""
         src: str = (
@@ -71,6 +83,56 @@ class TestLineWrapper(unittest.TestCase):
         self.assertTrue(str(ns["TEXT"]).startswith("alongue chaine"))
         self.assertIn("seconde partie tres longue", str(ns["BARE"]))
 
+    def test_implicit_adjacent_strings_in_call_remain_executable(self) -> None:
+        """Reproduit func("s1" "s2") multi-lignes et vérifie l'exécution sans TypeError."""
+        src: str = (
+            "def func(msg):\n"
+            "    return msg\n\n"
+            "result = func(\n"
+            '    "longue_chaine_1_qui_depasse_largement_la_limite_de_quatre_vingt_huit_caracteres_ici_"\n'
+            '    "longue_chaine_2_qui_depasse_largement_la_limite_de_quatre_vingt_huit_caracteres_ici_"\n'
+            ")\n"
+        )
+        wrapped: str = wrap_python_long_lines(src, limit=88)
+        ns = self._assert_no_callable_string_and_exec(wrapped)
+        self.assertIn("longue_chaine_1_", str(ns["result"]))
+        self.assertIn("longue_chaine_2_", str(ns["result"]))
+
+    def test_messagebox_askyesno_implicit_concat_no_str_call(self) -> None:
+        """Vérifie qu'une concaténation implicite dans un appel ne devient pas ("...")("...")."""
+        src: str = (
+            "class DummyBox:\n"
+            "    @staticmethod\n"
+            "    def askyesno(title, body):\n"
+            "        return (title, body)\n\n"
+            "messagebox = DummyBox()\n"
+            "has_lots = True\n"
+            "if has_lots and messagebox.askyesno(\n"
+            '    "Relancer l\'anonymisation ?",\n'
+            '    "Vos modifications sur les contacts découverts ont été enregistrées.\\n\\n"\n'
+            '    "Voulez-vous relancer immédiatement l\'anonymisation avec ces règles mises à jour ?",\n'
+            "):\n"
+            "    ok = True\n"
+        )
+        wrapped: str = wrap_python_long_lines(src, limit=88)
+        ns = self._assert_no_callable_string_and_exec(wrapped)
+        self.assertIs(ns["ok"], True)
+    def test_top_level_and_backslash_implicit_concat(self) -> None:
+        """Vérifie une concaténation implicite au niveau module et avec backslash."""
+        src: str = (
+            'BANNER = "Première partie très longue de la chaîne de module qui dépasse largement " '
+            '"deuxième partie adjacente"\n'
+            "def build_msg():\n"
+            '    text = "Première ligne très longue dans la fonction qui dépasse quatre-vingt-huit caractères " \\\n'
+            '           "seconde ligne courte"\n'
+            "    return text\n"
+            "out = build_msg()\n"
+        )
+        wrapped: str = wrap_python_long_lines(src, limit=88)
+        ns = self._assert_no_callable_string_and_exec(wrapped)
+        self.assertIn("deuxième partie adjacente", str(ns["BANNER"]))
+        self.assertIn("seconde ligne courte", str(ns["out"]))
+
     def test_preserves_escape_sequences_and_js_multi_strings(self) -> None:
         """Protège \\uXXXX, précédence + et découpe plusieurs chaînes JS sur une ligne."""
         sample = "Prefixe texte \\u00e9\\u00e8\\u00ea suite longue"
@@ -100,6 +162,7 @@ class TestLineWrapper(unittest.TestCase):
         self.assertIn(url_val, wrapped)
         self.assertIn("{very_long_expression_call", wrapped)
         self.assertIn("{data['a{b}']}", wrapped)
+
     def test_wraps_js_and_ts_comments_strings_and_template_literals(self) -> None:
         """Découpe commentaires '//', chaînes et template literals JS/TS > 88 col."""
         bt: str = chr(96)
@@ -120,7 +183,6 @@ class TestLineWrapper(unittest.TestCase):
             for line in out.splitlines():
                 if "${userName}" not in line:
                     self.assertLessEqual(len(line), 88, msg=f"Ligne > 88 : {line}")
-
     def test_validate_js_batch_accepts_multiline_esm_and_rejects_broken(self) -> None:
         """Valide en une passe un module ES multi-lignes et rejette un fichier invalide."""
         node_bin = find_node_binary()
@@ -136,6 +198,7 @@ class TestLineWrapper(unittest.TestCase):
             node_bin=node_bin,
         )
         self.assertEqual(invalid, ["bad.js"])
+
     def test_batch_js_validation_skips_only_invalid_candidates(self) -> None:
         """Valide plusieurs fichiers JS en une passe et écarte les invalides."""
         with tempfile.TemporaryDirectory() as tmp:

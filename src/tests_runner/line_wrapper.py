@@ -164,6 +164,18 @@ def _collect_py_line_edits(source: str, limit: int) -> Dict[int, List[str]]:
     return edits
 
 
+def _has_callable_string_node(tree: ast.AST) -> bool:
+    """Détecte tout appel ast.Call ayant une str ou f-string pour cible."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            target = node.func
+            if isinstance(target, ast.JoinedStr):
+                return True
+            if isinstance(target, ast.Constant) and isinstance(target.value, str):
+                return True
+    return False
+
+
 def wrap_python_long_lines(source: str, limit: int = MAX_LINE_LEN) -> str:
     """Découpe chaînes/commentaires > limit en Python avec validation AST."""
     edits: Dict[int, List[str]] = _collect_py_line_edits(source, limit)
@@ -174,8 +186,10 @@ def wrap_python_long_lines(source: str, limit: int = MAX_LINE_LEN) -> str:
         out_lines.extend(edits[idx] if idx in edits else [raw_ln])
     candidate: str = "\n".join(out_lines) + ("\n" if source.endswith("\n") else "")
     try:
-        ast.parse(candidate)
+        tree = ast.parse(candidate)
     except SyntaxError:
+        return source
+    if _has_callable_string_node(tree):
         return source
     return candidate
 

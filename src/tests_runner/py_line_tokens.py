@@ -52,8 +52,6 @@ def wrap_py_docstring(
             out.extend(f"{indent}{w}" for w in wrapped)
     out.append(f"{indent}{q}")
     return out
-
-
 def _find_fstring_safe_spaces(body: str) -> List[int]:
     """Repère les indices d'espaces situés hors accolades et guillemets."""
     safe_spaces: List[int] = []
@@ -107,6 +105,16 @@ def split_code_and_comment(tail: str) -> Tuple[str, str]:
     if not comment_match:
         return tail, ""
     return tail[: comment_match.start()], comment_match.group(0)
+def _is_adjacent_str(
+    tokens: List[tokenize.TokenInfo], sig_indices: List[int], pos: int, check_next: bool
+) -> bool:
+    """Vérifie si le jeton significatif précédent ou suivant est une chaîne."""
+    prev_t = tokens[sig_indices[pos - 1]] if pos > 0 else None
+    if prev_t is not None and prev_t.type in _STR_TOKENS:
+        return True
+    if not check_next or pos + 1 >= len(sig_indices):
+        return False
+    return tokens[sig_indices[pos + 1]].type in _STR_TOKENS
 
 
 def compute_token_contexts(
@@ -118,23 +126,21 @@ def compute_token_contexts(
     ]
     needs_map: Dict[Tuple[int, int], bool] = {}
     depth: int = 0
+    fstr_depth: int = 0
     for pos, tok_idx in enumerate(sig_indices):
         tok: tokenize.TokenInfo = tokens[tok_idx]
-        prev_tok: Optional[tokenize.TokenInfo] = (
-            tokens[sig_indices[pos - 1]] if pos > 0 else None
-        )
-        next_tok: Optional[tokenize.TokenInfo] = (
-            tokens[sig_indices[pos + 1]] if pos + 1 < len(sig_indices) else None
-        )
-        adj_str: bool = (prev_tok is not None and prev_tok.type in _STR_TOKENS) or (
-            next_tok is not None and next_tok.type in _STR_TOKENS
-        )
-        needs_map[tok.start] = depth == 0 and not adj_str
-        if tok.type == tokenize.OP:
-            if tok.string in ("(", "[", "{"):
-                depth += 1
-            elif tok.string in (")", "]", "}"):
-                depth = max(0, depth - 1)
+        if tok.type in (_FSTRING_START, _FSTRING_END):
+            if tok.type == _FSTRING_START and fstr_depth == 0:
+                adj = _is_adjacent_str(tokens, sig_indices, pos, check_next=False)
+                needs_map[tok.start] = depth == 0 and not (depth > 0 and adj)
+            fstr_depth = max(0, fstr_depth + (1 if tok.type == _FSTRING_START else -1))
+            continue
+        if fstr_depth > 0:
+            continue
+        adj = _is_adjacent_str(tokens, sig_indices, pos, check_next=True)
+        needs_map[tok.start] = depth == 0 and not (depth > 0 and adj)
+        if tok.type == tokenize.OP and tok.string in ("(", "[", "{", ")", "]", "}"):
+            depth = max(0, depth + (1 if tok.string in ("(", "[", "{") else -1))
     return needs_map
 
 
