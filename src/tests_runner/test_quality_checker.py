@@ -6,12 +6,13 @@ import ast
 import os
 from typing import List, Set
 
-SKIP_DIRS: Set[str] = {
-    "__pycache__", ".venv", "venv", ".git",
-    "node_modules", "build", "dist",
-}
+from tests_runner.project_files import DEFAULT_EXCLUDED_DIRS
+
 TRIVIAL_METHODS: Set[str] = {
-    "assertIsNotNone", "assertIsNone", "assertTrue", "assertFalse",
+    "assertIsNotNone",
+    "assertIsNone",
+    "assertTrue",
+    "assertFalse",
 }
 MOCK_ASSERT_PREFIX: str = "assert_called"
 MOCK_CALL_NAMES: Set[str] = {"MagicMock", "Mock", "AsyncMock", "patch"}
@@ -45,6 +46,8 @@ def _is_real_assertion(node: ast.AST) -> bool:
         if isinstance(func, ast.Name) and func.id in ("raises", "warns"):
             return True
     return False
+
+
 def _is_mock_operation(node: ast.AST) -> bool:
     """Détecte uniquement les créations de mocks ou patchs (1 par appel)."""
     if not isinstance(node, ast.Call):
@@ -56,7 +59,11 @@ def _is_mock_operation(node: ast.AST) -> bool:
         attr: str = func.attr
         if attr in MOCK_CALL_NAMES:
             return True
-        if attr == "object" and isinstance(func.value, ast.Name) and func.value.id == "patch":
+        if (
+            attr == "object"
+            and isinstance(func.value, ast.Name)
+            and func.value.id == "patch"
+        ):
             return True
     return False
 
@@ -90,6 +97,8 @@ def _analyze_test_function(
             f"{loc}: abus de mocks ({mock_ops} mocks > {real_asserts} assertions)"
         )
     return issues
+
+
 def _audit_test_file(full_path: str, rel_path: str) -> List[str]:
     """Analyse l'arbre syntaxique d'un fichier test_*.py."""
     try:
@@ -120,7 +129,9 @@ def check_test_quality(test_dirs: List[str], base_dir: str) -> List[str]:
             continue
         for curr_root, dirs, files in os.walk(root_dir):
             dirs[:] = sorted(
-                d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
+                d
+                for d in dirs
+                if d not in DEFAULT_EXCLUDED_DIRS and not d.startswith(".")
             )
             for fname in sorted(files):
                 if not fname.startswith("test_") or not fname.endswith(".py"):

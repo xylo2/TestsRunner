@@ -6,45 +6,35 @@ import ast
 import os
 from pathlib import Path
 import subprocess
-from typing import List, Optional, Set, Tuple
+from typing import Iterable, List, Optional, Set, Tuple
 
+from tests_runner.project_files import iter_project_files
 from tests_runner.suite_helpers import find_node_binary
 
-SKIP_DIRS: Set[str] = {
-    "__pycache__", ".venv", "venv", ".git",
-    ".watch_clipboard", ".native_host", "node_modules", "build", "dist",
-}
 
-
-def _collect_files_by_ext(root_dirs: List[str], ext: str) -> List[str]:
+def _collect_files_by_ext(
+    root_dirs: List[str], ext: str, extra_excluded: Iterable[str] = ()
+) -> List[str]:
     """Retourne les chemins absolus triés et dédupliqués pour ext."""
     found: List[str] = []
     seen: Set[str] = set()
     for root_dir in root_dirs:
-        if not os.path.isdir(root_dir):
-            continue
-        for curr_root, dirs, files in os.walk(root_dir):
-            kept: List[str] = []
-            for d_name in sorted(dirs):
-                if d_name not in SKIP_DIRS and not d_name.startswith("."):
-                    kept.append(d_name)
-            dirs[:] = kept
-            for fname in sorted(files):
-                if not fname.endswith(ext):
-                    continue
-                full_p: str = os.path.realpath(os.path.join(curr_root, fname))
-                norm_p: str = os.path.normcase(full_p)
-                if norm_p not in seen:
-                    seen.add(norm_p)
-                    found.append(full_p)
+        for cand_p, _ in iter_project_files(
+            root_dir, {ext}, extra_excluded=extra_excluded, include_tests=True
+        ):
+            full_p: str = os.path.realpath(cand_p)
+            norm_p: str = os.path.normcase(full_p)
+            if norm_p not in seen:
+                seen.add(norm_p)
+                found.append(full_p)
     return found
 
 
 def check_python_syntax(
-    scan_dirs: List[str], base_dir: str
+    scan_dirs: List[str], base_dir: str, extra_excluded: Iterable[str] = ()
 ) -> Tuple[int, List[str]]:
     """Vérifie la syntaxe Python via ast.parse sans exécuter le code."""
-    py_files: List[str] = _collect_files_by_ext(scan_dirs, ".py")
+    py_files: List[str] = _collect_files_by_ext(scan_dirs, ".py", extra_excluded)
     errors: List[str] = []
     for fpath in py_files:
         rel_p: str = os.path.relpath(fpath, base_dir).replace("\\", "/")
@@ -58,13 +48,16 @@ def check_python_syntax(
         except OSError as exc:
             errors.append(f"{rel_p}: lecture impossible ({exc})")
     return len(py_files), errors
+
+
 def check_node_syntax(
     scan_dirs: List[str],
     base_dir: str,
     node_bin: Optional[str] = None,
+    extra_excluded: Iterable[str] = (),
 ) -> Tuple[int, List[str]]:
     """Vérifie la syntaxe JavaScript via `node --check` avec timeout."""
-    js_files: List[str] = _collect_files_by_ext(scan_dirs, ".js")
+    js_files: List[str] = _collect_files_by_ext(scan_dirs, ".js", extra_excluded)
     if not js_files:
         return 0, []
     bin_path: str = node_bin or find_node_binary(Path(base_dir)) or "node"

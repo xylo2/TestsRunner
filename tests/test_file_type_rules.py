@@ -62,6 +62,25 @@ class TestFileTypeRules(unittest.TestCase):
             self.assertEqual(len(compact), 1)
             self.assertIn("compactée", compact[0])
 
+    def test_js_function_span_ignores_braces_in_strings_and_comments(self) -> None:
+        """Ignore les accolades dans chaînes/commentaires lors du décompte JS."""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_src: str = (
+                "// SPDX-License-Identifier: GPL-3.0-or-later\n"
+                "// Fonction shortWithBraces.\n"
+                "function shortWithBraces() {\n"
+                '  const tpl = "{{{";\n'
+                "  // accolade commentaire {\n"
+                "  return tpl;\n"
+                "}\n"
+                + ("const filler = 1;\n" * 40)
+            )
+            Path(tmp, "braces.js").write_text(js_src, encoding="utf-8")
+            _, f_warns, fn_errs = check_directory_sizes(
+                tmp, warn_func_lines=5, max_func_lines=6
+            )
+            self.assertEqual((f_warns, fn_errs), ([], []))
+
     def test_effective_line_count_ignores_comments_docstrings_and_blanks(self) -> None:
         """Exclut commentaires, docstrings et lignes vides des seuils de taille."""
         with tempfile.TemporaryDirectory() as tmp:

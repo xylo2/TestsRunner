@@ -28,14 +28,23 @@ Fonctions et classes publiques principales du module `tests_runner` :
   - `check_python_syntax(scan_dirs, base_dir) -> Tuple[int, List[str]]` (`ast.parse`),
     `check_node_syntax(scan_dirs, base_dir, node_bin=None) -> Tuple[int, List[str]]`
     (`node --check`, timeout `15.0` s) et `has_node_test_files(tests_dir) -> bool`.
-* `format_python_dirs(scan_dirs, project_root, line_length=88) -> Optional[str]` :
-  formate automatiquement les sources `.py` via `ruff format` ou `black` si installé
-  avant l'audit qualité (désactivable via `--no-format` ou `auto_format = false`).
+* `format_python_dirs(scan_dirs, project_root, line_length=88) -> Optional[str]` &
+  `wrap_python_long_lines`, `wrap_js_long_lines`, `wrap_file_long_lines`,
+  `wrap_directory_long_lines` (`tests_runner.line_wrapper`, validation JS groupée
+  en passe unique via `validate_js_batch`) :
+  formate automatiquement les sources `.py` via `ruff format` ou `black` et découpe
+  les chaînes, f-strings, template literals JS/TS sans `${...}`, docstrings et
+  commentaires dépassant 88 colonnes avant l'audit qualité (désactivable via
+  `--no-format` ou `auto_format = false`).
 * `fetch_latest_failed_ci_logs(project_root, repo=None, token=None, limit=3) -> Tuple[int, str]` :
   interroge l'API GitHub Actions (`owner/repo` déduit de `origin`, jeton `GITHUB_TOKEN`,
   `GH_TOKEN` ou `gh auth token`) et extrait le résumé des erreurs des derniers runs KO.
-* `ConsoleLogSession`, `strip_ansi`, `run_e2e_suite`, `find_e2e_script` :
-  journalisation brute de la console sans codes ANSI et exécution des suites E2E.
+* `ConsoleLogSession`, `strip_ansi`, `run_e2e_suite`, `find_e2e_script` &
+  diagnostics Playwright (`attach_page_diagnostics`, `collect_page_dom_state`,
+  `format_playwright_failure`, `ensure_e2e_diagnostic`) :
+  journalisation brute de la console sans codes ANSI, exécution des suites/hooks E2E
+  et remontée structurée (`stacktrace`, `pageerror`, `console.error`, extrait DOM)
+  dans `<stem>.summary.log`.
 * Fonctions d'audit et de maintenance : `check_directory_rules`, `check_directory_sizes`,
   `check_e2e_sizes`, `check_test_suite_sizes`,
   `measure_file_effective_lines(rel_path, source, config=None) -> Optional[Tuple[int, int, int]]`,
@@ -52,15 +61,18 @@ Fonctions et classes publiques principales du module `tests_runner` :
 
 Le lanceur expose les options en ligne de commande suivantes :
 * `--fix` : insère automatiquement l'en-tête SPDX GPL v3 et les docstrings/commentaires
-  minimaux manquants dans les fichiers `.py` et `.js` avant l'audit.
-* `--no-format` : désactive le formatage automatique `ruff` / `black` avant l'audit.
+  minimaux manquants dans les fichiers `.py` et `.js` avant l'audit, et découpe les
+  chaînes/commentaires dépassant 88 colonnes.
+* `--no-format` : désactive le formatage automatique `ruff` / `black` et le découpage
+  des lignes longues avant l'audit.
 * `--ci-logs` : récupère et résume les journaux des derniers workflows GitHub Actions KO.
 * `--audit-only` : exécute uniquement les contrôles qualité et vérifie en mode lecture
   seule l'absence d'URLs/SVG non normalisés ou d'artefacts temporaires (sans lancer les tests).
 * `--skip-audit` : exécute uniquement les suites de tests et la couverture en ignorant
   les audits statiques préalables (utile pour les matrices OS/Python en CI).
-* `--e2e` / `--e2e-strict` : lance `run_e2e_chromium.py` (racine ou `tools/`) après
-  réussite des suites Python et Node.js (en mode strict, un environnement absent échoue).
+* `--e2e` / `--e2e-strict` : lance les hooks E2E par suite déclarés dans
+  `[tool.tests-runner.e2e_hooks]` dès que la suite concernée est OK (ou
+  `run_e2e_chromium.py` global en l'absence de hooks).
 * `--console-log-file <path>` : résout `<path>` depuis le dossier appelant, duplique
   `stdout` sans codes ANSI (flush immédiat) et génère `<stem>.summary.log` (stacktraces
   KO intégrales et erreurs qualité regroupées en cas d'échec, dont les erreurs de taille
@@ -72,8 +84,8 @@ Le lanceur expose les options en ligne de commande suivantes :
   presse-papier, rapports détaillés, export du pourcentage brut (`XX.X%`) et relance ciblée.
 
 Les paramètres de configuration personnalisables se définissent dans la section
-`[tool.tests-runner]` du fichier `pyproject.toml` (`source_dirs`, `suites`, `require_spdx`,
-`auto_format`, `fail_on_warnings`, `min_coverage`, `max_file_lines`, `warn_e2e_file_lines`,
-`max_e2e_file_lines`, `warn_test_file_lines`, `max_test_file_lines`,
+`[tool.tests-runner]` du fichier `pyproject.toml` (`source_dirs`, `suites`, `e2e_hooks`,
+`require_spdx`, `auto_format`, `fail_on_warnings`, `min_coverage`, `max_file_lines`,
+`warn_e2e_file_lines`, `max_e2e_file_lines`, `warn_test_file_lines`, `max_test_file_lines`,
 `warn_test_function_lines`, `max_test_function_lines`, `warn_function_lines`,
 `max_function_lines`, `extra_excluded_dirs`, `temp_artifacts`).

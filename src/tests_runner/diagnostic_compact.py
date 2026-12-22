@@ -12,9 +12,7 @@ _ISSUE_RE = re.compile(
     r"(?:\(ligne\s+(?P<ln>\d+)\))?:\s*(?P<msg>.+)$"
 )
 _SIZE_WARN_PREFIX: str = "=== AVERTISSEMENTS TAILLE ==="
-_FILE_COUNT_HINT: str = (
-    "vérifie ta méthode de comptage : sauts de ligne / outil Python"
-)
+_FILE_COUNT_HINT: str = "vérifie ta méthode de comptage : sauts de ligne / outil Python"
 _COUNT_RE = re.compile(r"^(?P<cnt>\d+)\s+lignes\b")
 
 
@@ -57,6 +55,8 @@ def _split_size_items(
         else:
             file_items.append(f"{head} ({label})")
     return func_items, file_items, other_items
+
+
 def _render_size_sections(
     func_items: List[str],
     file_items: List[str],
@@ -78,6 +78,7 @@ def _render_size_sections(
         lines_f = [f"{indent}{item}" for item in file_items]
         parts.append(file_hdr + "\n" + "\n".join(lines_f))
     return parts
+
 
 def group_quality_lines(items: List[str]) -> List[str]:
     """Regroupe les anomalies par (fichier, motif) avec lignes triées."""
@@ -107,6 +108,7 @@ def group_quality_lines(items: List[str]) -> List[str]:
     lines.extend(passthrough)
     return lines
 
+
 def _format_size_warning_block(audit_warnings: List[str]) -> str:
     """Sépare les avertissements de taille en fonctions et fichiers."""
     func_items, file_items, other_items = _split_size_items(audit_warnings)
@@ -115,15 +117,15 @@ def _format_size_warning_block(audit_warnings: List[str]) -> str:
     for item in other_items:
         sections.append(f"  - {item}")
     return "\n\n".join(sections)
+
+
 def build_ai_log_path(console_log_path: str) -> Path:
     """Retourne <stem>.summary.log à côté du fichier console_log_path."""
     src = Path(console_log_path)
     return src.with_name(f"{src.stem}.summary.log")
 
 
-def write_ai_log(
-    console_log_path: str, summary: str, blocks: List[str]
-) -> Path:
+def write_ai_log(console_log_path: str, summary: str, blocks: List[str]) -> Path:
     """Écrit le condensé complet sans tronquer les stacktraces KO."""
     target: Path = build_ai_log_path(console_log_path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -155,6 +157,8 @@ def resolve_caller_log_path(raw_path: Optional[str]) -> Optional[str]:
     if not raw_path:
         return None
     return os.path.abspath(os.path.join(os.getcwd(), raw_path))
+
+
 def _build_report_payload(
     total_tests: int,
     total_failed: int,
@@ -179,10 +183,7 @@ def _build_report_payload(
         joined = "\n\n".join([summary, *visible])
         return True, summary, visible, truncate_fn(joined)
     kept = [b for b in blocks if b.startswith(_SIZE_WARN_PREFIX)]
-    summary = (
-        f"SUCCÈS : {total_tests} test(s) exécuté(s), "
-        f"0 erreur qualité{fix_note}."
-    )
+    summary = f"SUCCÈS : {total_tests} test(s) exécuté(s), 0 erreur qualité{fix_note}."
     visible = [*stage_block, *kept]
     return False, summary, visible, "\n\n".join([summary, *visible])
 

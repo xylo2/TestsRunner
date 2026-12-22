@@ -6,9 +6,15 @@ import re
 from typing import Dict, Optional, Tuple
 
 KNOWN_SIBLING_REPOS: Tuple[str, ...] = (
-    "AnonVault", "AudioTranscriber", "ContactsNormalizer",
-    "DesktopAppKit", "DocumentExtractor", "MediaReader",
-    "ProjectExporter", "TextAnonymizer", "TestsRunner",
+    "AnonVault",
+    "AudioTranscriber",
+    "ContactsNormalizer",
+    "DesktopAppKit",
+    "DocumentExtractor",
+    "MediaReader",
+    "ProjectExporter",
+    "TextAnonymizer",
+    "TestsRunner",
 )
 PKG_TO_REPO: Dict[str, str] = {
     "tests-runner": "TestsRunner",
@@ -44,9 +50,7 @@ def repair_svg_and_schemes(text: str) -> Tuple[str, int]:
         dup_proto = re.compile(rf"\b{proto}://{proto}://", re.IGNORECASE)
         text, n_dup = dup_proto.subn(f"{proto}://", text)
         total_fixes += n_dup
-        miss_re = re.compile(
-            rf"\b{proto}:(?!//)([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)"
-        )
+        miss_re = re.compile(rf"\b{proto}:(?!//)([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)")
         text, n_miss = miss_re.subn(rf"{proto}://\1", text)
         total_fixes += n_miss
         slash_re = re.compile(
@@ -56,13 +60,11 @@ def repair_svg_and_schemes(text: str) -> Tuple[str, int]:
         text, n_slash = slash_re.subn(rf"{proto}://\1", text)
         total_fixes += n_slash
     return text, total_fixes
-def repair_reference_badges(
-    text: str, ci_url: str, scheme: str
-) -> Tuple[str, int]:
+
+
+def repair_reference_badges(text: str, ci_url: str, scheme: str) -> Tuple[str, int]:
     """Restaure les définitions de liens de référence Markdown."""
-    lic_badge: str = (
-        scheme + "://img." + "shields" + ".io/badge/License-GPLv3-blue.svg"
-    )
+    lic_badge: str = scheme + "://img." + "shields" + ".io/badge/License-GPLv3-blue.svg"
     refs: Tuple[Tuple[str, str], ...] = (
         ("ci-badge", f"{ci_url}/badge.svg"),
         ("ci-url", ci_url),
@@ -70,17 +72,13 @@ def repair_reference_badges(
     )
     fixes: int = 0
     for label, target_url in refs:
-        pat = re.compile(
-            r"^\[" + re.escape(label) + r"\]:\s*\S+$", re.MULTILINE
-        )
+        pat = re.compile(r"^\[" + re.escape(label) + r"\]:\s*\S+$", re.MULTILINE)
         text, n = pat.subn(f"[{label}]: {target_url}", text)
         fixes += n
     return text, fixes
 
 
-def _repair_contextual_github_urls(
-    text: str, github_base: str
-) -> Tuple[str, int]:
+def _repair_contextual_github_urls(text: str, github_base: str) -> Tuple[str, int]:
     """Restaure les URLs GitHub tronquées associées à un dépôt nommé."""
     fixes: int = 0
     gh_esc: str = re.escape(github_base)
@@ -92,9 +90,7 @@ def _repair_contextual_github_urls(
             text = text.replace(md_old, f"[{proj}]({target})")
             fixes += 1
         ctx_re = re.compile(
-            rf"(\b{re.escape(proj)}\b[^\n]{{0,45}}?)"
-            + gh_esc
-            + r"(?=[`\"\'\)\s,;]|$)"
+            rf"(\b{re.escape(proj)}\b[^\n]{{0,45}}?)" + gh_esc + r"(?=[`\"\'\)\s,;]|$)"
         )
         text, n_ctx = ctx_re.subn(rf"\g<1>{target}", text)
         fixes += n_ctx
@@ -110,27 +106,23 @@ def apply_github_dynamic_rules(
     owner: str = "xylo2"
     for pkg_name, target_repo in PKG_TO_REPO.items():
         pkg_re = re.compile(
-            rf"({re.escape(pkg_name)}\s*@\s*git\+)"
-            + gh_esc
-            + r"(?=[;\s\"'\)]|$)"
+            rf"({re.escape(pkg_name)}\s*@\s*git\+)" + gh_esc + r"(?=[;\s\"'\)]|$)"
         )
-        text, n_pkg = pkg_re.subn(
-            rf"\1{github_base}/{owner}/{target_repo}.git", text
-        )
+        text, n_pkg = pkg_re.subn(rf"\1{github_base}/{owner}/{target_repo}.git", text)
         fixes += n_pkg
     if repo_name:
         ci_url: str = f"{github_base}/{owner}/{repo_name}/actions/workflows/ci.yml"
         badge_re = re.compile(
             r"\[!\[([^\]]+)\]\(" + gh_esc + r"\)\]\(" + gh_esc + r"\)"
         )
-        text, n_b = badge_re.subn(
-            rf"[![\1]({ci_url}/badge.svg)]({ci_url})", text
-        )
+        text, n_b = badge_re.subn(rf"[![\1]({ci_url}/badge.svg)]({ci_url})", text)
         text, n_ref = repair_reference_badges(text, ci_url, scheme)
         git_re = re.compile(r"git\+" + gh_esc + r"(?=[;\s\"'\)]|$)")
         text, n_g = git_re.subn(f"git+{github_base}/{owner}/{repo_name}.git", text)
         fixes += n_b + n_ref + n_g
     return text, fixes
+
+
 def repair_text_content(
     text: str,
     repo_name: str = "",
@@ -160,9 +152,7 @@ def repair_text_content(
     )
     total_fixes += n_dyn
     for src_dom, dst_dom in (extra_domains or {}).items():
-        dom_re = re.compile(
-            rf"\b(https?://){re.escape(src_dom)}(?=[/\"'\s\)>,;]|$)"
-        )
+        dom_re = re.compile(rf"\b(https?://){re.escape(src_dom)}(?=[/\"'\s\)>,;]|$)")
         text, n_dom = dom_re.subn(rf"\1{dst_dom}", text)
         total_fixes += n_dom
     return text, total_fixes

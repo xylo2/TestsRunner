@@ -9,10 +9,7 @@ import os
 import tokenize
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-SKIP_DIRS: Set[str] = {
-    "tests", "__pycache__", ".venv", "venv", ".git",
-    ".watch_clipboard", ".native_host", "node_modules", "build", "dist",
-}
+from tests_runner.project_files import iter_project_files
 
 
 def format_line_ranges(lines: List[int]) -> str:
@@ -86,8 +83,13 @@ def get_executable_lines(filepath: str) -> Set[int]:
     doc_lines: Set[int] = _collect_docstring_lines(source)
     exec_lines: Set[int] = set()
     ignored_types = {
-        tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE,
-        tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER,
+        tokenize.COMMENT,
+        tokenize.NL,
+        tokenize.NEWLINE,
+        tokenize.INDENT,
+        tokenize.DEDENT,
+        tokenize.ENCODING,
+        tokenize.ENDMARKER,
     }
     try:
         tokens = tokenize.generate_tokens(io.StringIO(source).readline)
@@ -148,35 +150,25 @@ class CoverageReporter:
         rows: List[CoverageRow] = []
         seen: Set[str] = set()
         for root_dir in self.scan_dirs:
-            for curr_root, dirs, files in os.walk(root_dir):
-                dirs[:] = sorted(
-                    d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
+            for full_path, _ in iter_project_files(root_dir, {".py"}):
+                fname: str = os.path.basename(full_path)
+                if fname.startswith("test_") or fname == "__init__.py":
+                    continue
+                norm_key: str = os.path.normcase(os.path.realpath(full_path))
+                if norm_key in seen:
+                    continue
+                seen.add(norm_key)
+                exec_lines: Set[int] = get_executable_lines(full_path)
+                hit_lines: Set[int] = executed_by_file.get(norm_key, set()) & exec_lines
+                rel_path: str = os.path.relpath(full_path, self.base_dir).replace(
+                    "\\", "/"
                 )
-                for fname in sorted(files):
-                    if (
-                        not fname.endswith(".py")
-                        or fname.startswith("test_")
-                        or fname == "__init__.py"
-                    ):
-                        continue
-                    full_path: str = os.path.join(curr_root, fname)
-                    norm_key: str = os.path.normcase(os.path.realpath(full_path))
-                    if norm_key in seen:
-                        continue
-                    seen.add(norm_key)
-                    exec_lines: Set[int] = get_executable_lines(full_path)
-                    hit_lines: Set[int] = (
-                        executed_by_file.get(norm_key, set()) & exec_lines
+                missing_lines: List[int] = sorted(exec_lines - hit_lines)
+                rows.append(
+                    CoverageRow(
+                        rel_path, len(exec_lines), len(hit_lines), missing_lines
                     )
-                    rel_path: str = os.path.relpath(
-                        full_path, self.base_dir
-                    ).replace("\\", "/")
-                    missing_lines: List[int] = sorted(exec_lines - hit_lines)
-                    rows.append(
-                        CoverageRow(
-                            rel_path, len(exec_lines), len(hit_lines), missing_lines
-                        )
-                    )
+                )
         return rows
 
     def compute_global_rate(self, rows: List[CoverageRow]) -> float:
@@ -191,8 +183,7 @@ class CoverageReporter:
         if not rows:
             return "Aucun module source mesurable pour la couverture.", 100.0
         header: str = (
-            f"{'Fichier':<45} {'Stmts':>6} {'Miss':>6} {'Couv.':>7}  "
-            "Lignes manquantes"
+            f"{'Fichier':<45} {'Stmts':>6} {'Miss':>6} {'Couv.':>7}  Lignes manquantes"
         )
         lines: List[str] = ["=== RAPPORT DE COUVERTURE ===", header, "-" * 85]
         tot_exec: int = sum(r.executable for r in rows)
@@ -206,10 +197,12 @@ class CoverageReporter:
             )
         global_rate: float = self.compute_global_rate(rows)
         tot_miss: int = tot_exec - tot_cov
-        lines.extend([
-            "-" * 85,
-            f"{'TOTAL':<45} {tot_exec:>6} {tot_miss:>6} {global_rate:>6.1f}%",
-        ])
+        lines.extend(
+            [
+                "-" * 85,
+                f"{'TOTAL':<45} {tot_exec:>6} {tot_miss:>6} {global_rate:>6.1f}%",
+            ]
+        )
         return "\n".join(lines), global_rate
 
     def format_report(self) -> str:

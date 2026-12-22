@@ -5,11 +5,11 @@
 import os
 from pathlib import Path
 import re
-import shutil
-import sys
 from typing import Any, Callable, List, Optional, Set, Tuple
 import unittest
 import warnings
+
+from tests_runner.project_files import find_venv_binary
 
 MAX_DIAG_CHARS: int = 12000
 _DOTS_LINE_RE = re.compile(r"^[.FEsu]+$")
@@ -17,20 +17,8 @@ _DOTS_LINE_RE = re.compile(r"^[.FEsu]+$")
 
 def find_node_binary(search_root: Optional[Path] = None) -> Optional[str]:
     """Recherche l'exécutable Node.js dans venv ou PATH."""
-    candidates: List[Path] = []
-    py_dir: Path = Path(sys.executable).resolve().parent
-    candidates.extend([py_dir / "node.exe", py_dir / "node"])
-    if search_root is not None:
-        for base in (search_root, search_root.parent, search_root.parent.parent):
-            for venv_name in (".venv", "venv"):
-                candidates.extend([
-                    base / venv_name / "Scripts" / "node.exe",
-                    base / venv_name / "bin" / "node",
-                ])
-    for cand in candidates:
-        if cand.is_file():
-            return str(cand)
-    return shutil.which("node.exe") or shutil.which("node")
+    found = find_venv_binary(("node",), search_root=search_root)
+    return found[1] if found is not None else None
 
 
 def truncate_diagnostic(text: str, max_chars: int = MAX_DIAG_CHARS) -> str:
@@ -98,8 +86,7 @@ def _format_suite_diagnostics(
     if failed_count > 0:
         clean_out: str = _strip_unittest_dots(stream_output)
         diag_parts.append(
-            f"=== ÉCHECS {suite_label} ({failed_count}/{total_run}) ===\n"
-            f"{clean_out}"
+            f"=== ÉCHECS {suite_label} ({failed_count}/{total_run}) ===\n{clean_out}"
         )
     if caught:
         warn_lines: List[str] = []
@@ -109,8 +96,7 @@ def _format_suite_diagnostics(
                 f"  - {warn.category.__name__}: {warn.message} ({fname}:{warn.lineno})"
             )
         diag_parts.append(
-            f"=== WARNINGS {suite_label} ({len(caught)}) ===\n"
-            + "\n".join(warn_lines)
+            f"=== WARNINGS {suite_label} ({len(caught)}) ===\n" + "\n".join(warn_lines)
         )
     return "\n\n".join(diag_parts)
 

@@ -9,8 +9,13 @@ from typing import Set, Tuple
 from tests_runner.coverage_report import _collect_docstring_lines
 
 _PY_IGNORED_TOKENS: Set[int] = {
-    tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE,
-    tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER,
+    tokenize.COMMENT,
+    tokenize.NL,
+    tokenize.NEWLINE,
+    tokenize.INDENT,
+    tokenize.DEDENT,
+    tokenize.ENCODING,
+    tokenize.ENDMARKER,
 }
 
 
@@ -65,9 +70,7 @@ def get_c_style_effective_lines(source: str, allow_line_comments: bool) -> Set[i
     effective: Set[int] = set()
     in_block: bool = False
     for idx, raw_line in enumerate(source.splitlines(), start=1):
-        has_code, in_block = _scan_c_style_line(
-            raw_line, in_block, allow_line_comments
-        )
+        has_code, in_block = _scan_c_style_line(raw_line, in_block, allow_line_comments)
         if has_code:
             effective.add(idx)
     return effective

@@ -3,7 +3,7 @@
 """Exécution coordonnée des audits qualité du code et des tests."""
 
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Iterable, List, Tuple
 
 from tests_runner.code_formatter import format_python_dirs
 from tests_runner.code_rules import check_directory_rules
@@ -13,6 +13,7 @@ from tests_runner.env_discovery import discover_project_suites, resolve_scan_dir
 from tests_runner.suite_size_checker import check_e2e_sizes, check_test_suite_sizes
 from tests_runner.test_quality_checker import check_test_quality
 from tests_runner.url_fixer import repair_project_urls
+
 
 def _audit_suites_quality(
     project_root: str,
@@ -43,6 +44,7 @@ def _audit_suites_quality(
     else:
         all_warnings.extend(weak_issues)
 
+
 def _audit_source_dirs(
     project_root: str,
     config: Dict[str, Any],
@@ -52,6 +54,7 @@ def _audit_source_dirs(
 ) -> None:
     """Contrôle SPDX, docstrings et tailles des fichiers et fonctions."""
     require_spdx: bool = bool(config.get("require_spdx", True))
+    extra_excl: Iterable[str] = config.get("extra_excluded_dirs", [])
     warn_file: int = int(config.get("warn_file_lines", 210))
     max_file: int = int(config.get("max_file_lines", 250))
     warn_func: int = int(config.get("warn_function_lines", 35))
@@ -59,7 +62,10 @@ def _audit_source_dirs(
     for scan_root in resolve_scan_dirs(project_root, config):
         all_errors.extend(
             check_directory_rules(
-                scan_root, require_spdx=require_spdx, auto_fix=auto_fix
+                scan_root,
+                require_spdx=require_spdx,
+                auto_fix=auto_fix,
+                extra_excluded=extra_excl,
             )
         )
         f_errs, f_warns, fn_errs = check_directory_sizes(
@@ -68,6 +74,7 @@ def _audit_source_dirs(
             warn_func_lines=warn_func,
             max_func_lines=max_func,
             warn_file_lines=warn_file,
+            extra_excluded=extra_excl,
         )
         all_errors.extend(f_errs + fn_errs)
         all_warnings.extend(f_warns)
@@ -82,6 +89,7 @@ def _audit_source_dirs(
     all_errors.extend(e2e_f_errs + e2e_fn_errs)
     all_warnings.extend(e2e_warns)
 
+
 def run_project_audits(
     project_root: str,
     config: Dict[str, Any],
@@ -90,17 +98,20 @@ def run_project_audits(
     allow_format: bool = True,
 ) -> Tuple[List[str], List[str], List[str]]:
     """Exécute le formatage, la réparation d'URLs, SPDX, tailles et qualité."""
+    extra_excl: Iterable[str] = config.get("extra_excluded_dirs", [])
     should_format: bool = (
-        not check_only
-        and allow_format
-        and bool(config.get("auto_format", True))
+        not check_only and allow_format and bool(config.get("auto_format", True))
     )
     if should_format:
-        format_python_dirs(resolve_scan_dirs(project_root, config), project_root)
+        format_python_dirs(
+            resolve_scan_dirs(project_root, config),
+            project_root,
+            extra_excluded=extra_excl,
+        )
     found_artifacts: List[str] = []
     url_results: Dict[str, int] = repair_project_urls(
         Path(project_root),
-        extra_excluded_dirs=config.get("extra_excluded_dirs", []),
+        extra_excluded_dirs=extra_excl,
         extra_artifacts=config.get("temp_artifacts", []),
         extra_domains=config.get("canonical_domains", {}),
         url_replacements=config.get("url_replacements", {}),

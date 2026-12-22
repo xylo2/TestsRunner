@@ -4,14 +4,12 @@
 
 import ast
 import os
-from typing import List, Set, Tuple
+from typing import Iterable, List, Set, Tuple
 
 from tests_runner.js_rules import apply_js_auto_fix, audit_js_source
+from tests_runner.line_wrapper import wrap_file_long_lines
+from tests_runner.project_files import iter_project_files
 
-SKIP_DIRS: Set[str] = {
-    "tests", "__pycache__", ".venv", "venv", ".git",
-    ".watch_clipboard", ".native_host", "node_modules", "build", "dist",
-}
 SPDX_LINE: str = "# SPDX-License-Identifier: GPL-3.0-or-later"
 COPYRIGHT_LINE: str = "# Copyright (C) 2026 Utilisateur_A"
 SPDX_MARKER: str = "SPDX-License-Identifier: GPL-3.0-or-later"
@@ -57,9 +55,7 @@ def _apply_auto_fix(full_path: str, source: str, require_spdx: bool) -> str:
         tree = ast.parse(updated_src, filename=full_path)
     except SyntaxError:
         return source
-    inserts: List[Tuple[int, str]] = _collect_docstring_inserts(
-        tree, lines, full_path
-    )
+    inserts: List[Tuple[int, str]] = _collect_docstring_inserts(tree, lines, full_path)
     if not inserts and not changed:
         return source
     for line_idx, doc_line in sorted(inserts, key=lambda x: x[0], reverse=True):
@@ -122,6 +118,8 @@ def _check_comprehensions(
                 f"({max_len} car.)"
             )
     return reported_lines
+
+
 def _check_python_line_lengths(
     source: str, rel_path: str, skip_lines: Set[int], violations: List[str]
 ) -> None:
@@ -189,8 +187,14 @@ def _audit_python_ast(source: str, rel_path: str, violations: List[str]) -> None
 
 
 def _check_single_file(
-    full_path: str, rel_path: str, ext: str, fname: str,
-    require_spdx: bool, auto_fix: bool, triple_ticks: str, violations: List[str],
+    full_path: str,
+    rel_path: str,
+    ext: str,
+    fname: str,
+    require_spdx: bool,
+    auto_fix: bool,
+    triple_ticks: str,
+    violations: List[str],
 ) -> None:
     """Contrôle SPDX, backticks et règles syntaxiques sur un fichier source."""
     try:
@@ -200,10 +204,12 @@ def _check_single_file(
         return
     if auto_fix and ext == ".py" and fname != "__init__.py":
         source = _apply_auto_fix(full_path, source, require_spdx)
+        source = wrap_file_long_lines(full_path, source, MAX_PY_LINE_LEN)
     elif auto_fix and ext == ".js":
         source = apply_js_auto_fix(
             full_path, source, require_spdx, SPDX_MARKER, SPDX_LINE, COPYRIGHT_LINE
         )
+        source = wrap_file_long_lines(full_path, source, MAX_PY_LINE_LEN)
     if triple_ticks in source:
         violations.append(f"{rel_path}: séquence littérale de 3 backticks interdite")
     if ext in (".py", ".js") and require_spdx and fname != "__init__.py":
@@ -216,27 +222,29 @@ def _check_single_file(
 
 
 def check_directory_rules(
-    top_dir: str, require_spdx: bool = True, auto_fix: bool = False
+    top_dir: str,
+    require_spdx: bool = True,
+    auto_fix: bool = False,
+    extra_excluded: Iterable[str] = (),
 ) -> List[str]:
     """Audite SPDX, commentaires/docstrings, compacité et backticks."""
     violations: List[str] = []
     triple_ticks: str = chr(96) * 3
-    for curr_root, dirs, files in os.walk(top_dir):
-        kept_dirs: List[str] = []
-        for d_name in sorted(dirs):
-            if d_name not in SKIP_DIRS and not d_name.startswith("."):
-                kept_dirs.append(d_name)
-        dirs[:] = kept_dirs
-        for fname in sorted(files):
-            ext: str = os.path.splitext(fname)[1].lower()
-            if ext not in RULE_EXTENSIONS:
-                continue
-            if fname.startswith("test_") or fname.endswith(".test.js"):
-                continue
-            full_path: str = os.path.join(curr_root, fname)
-            rel_path: str = os.path.relpath(full_path, top_dir).replace("\\", "/")
-            _check_single_file(
-                full_path, rel_path, ext, fname,
-                require_spdx, auto_fix, triple_ticks, violations,
-            )
+    for full_path, rel_path in iter_project_files(
+        top_dir, RULE_EXTENSIONS, extra_excluded=extra_excluded
+    ):
+        fname: str = os.path.basename(full_path)
+        if fname.startswith("test_") or fname.endswith(".test.js"):
+            continue
+        ext: str = os.path.splitext(fname)[1].lower()
+        _check_single_file(
+            full_path,
+            rel_path,
+            ext,
+            fname,
+            require_spdx,
+            auto_fix,
+            triple_ticks,
+            violations,
+        )
     return violations

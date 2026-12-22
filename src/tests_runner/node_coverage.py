@@ -53,6 +53,8 @@ def _extract_missed_lines(
                 if end_off > s_off and off < e_off:
                     missed.add(ln_no)
     return missed
+
+
 def _file_url_to_local_path(raw_url: str) -> str:
     """Convertit une URL file:// en chemin local normalisé."""
     parsed = urlparse(raw_url)

@@ -6,11 +6,9 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from tests_runner.diagnostic_compact import format_stage_line
+from tests_runner.e2e_hooks import get_suite_e2e_hooks, run_e2e_hook_command
 from tests_runner.e2e_runner import run_e2e_suite
-from tests_runner.env_discovery import (
-    discover_project_suites,
-    resolve_scan_dirs,
-)
+from tests_runner.env_discovery import discover_project_suites, resolve_scan_dirs
 from tests_runner.suite_delegates import run_node_tests, run_unittest_suite
 from tests_runner.syntax_checker import (
     check_node_syntax,
@@ -51,7 +49,9 @@ class StageTracker:
         else:
             self.add(label, "ok")
 
-    def mark_audit_only(self, suite_labels: List[str]) -> None:
+    def mark_audit_only(
+        self, suite_labels: List[str], hook_labels: Optional[List[str]] = None
+    ) -> None:
         """Marque toutes les étapes de test comme non exécutées."""
         prefixes = (
             "tests sur la syntaxe des fichiers .py",
@@ -64,7 +64,10 @@ class StageTracker:
         for label in suite_labels:
             for pfx in prefixes:
                 self.add(f"{pfx} ({label})", "non exécutés")
-        self.add("tests e2e", "non exécutés")
+        for h_lbl in hook_labels or []:
+            self.add(f"tests e2e ({h_lbl})", "non exécutés")
+        if not hook_labels:
+            self.add("tests e2e", "non exécutés")
 
 
 @dataclass
@@ -106,10 +109,7 @@ def _run_python_stage(
     py_runner: Callable[..., Tuple[int, int, str]],
 ) -> Tuple[int, int, str]:
     """Vérifie la syntaxe Python puis exécute la suite unittest."""
-    _, py_errs = check_python_syntax(
-        [*scan_dirs, tests_dir],
-        ctx.project_root,
-    )
+    _, py_errs = check_python_syntax([*scan_dirs, tests_dir], ctx.project_root)
     syn_lbl = f"tests sur la syntaxe des fichiers .py ({label})"
     py_lbl = f"tests python ({label})"
     if py_errs:
@@ -117,10 +117,8 @@ def _run_python_stage(
         detail = "\n".join(f"  - {err}" for err in py_errs)
         ctx.stages.add(syn_lbl, "ko", detail)
         ctx.stages.add(py_lbl, "non exécutés")
-        hdr = f"=== SYNTAXE PYTHON KO {label} ({len(py_errs)}) ==="
-        return 1, 1, f"{hdr}\n{detail}"
+        return 1, 1, f"=== SYNTAXE PYTHON KO {label} ({len(py_errs)}) ===\n{detail}"
     ctx.stages.add(syn_lbl, "ok")
-    fail_warn = bool(ctx.config.get("fail_on_warnings", False))
     run_cnt, fail_cnt, diag = py_runner(
         tests_dir,
         top_dir,
@@ -130,15 +128,13 @@ def _run_python_stage(
         cov_sources=cov_sources,
         failed_collector=ctx.failed_names,
     )
-    if fail_warn and fail_cnt == 0 and "=== WARNINGS " in diag:
+    if (
+        bool(ctx.config.get("fail_on_warnings", False))
+        and fail_cnt == 0
+        and "=== WARNINGS " in diag
+    ):
         fail_cnt += 1
-    ctx.stages.record_outcome(
-        py_lbl,
-        run_cnt,
-        fail_cnt,
-        diag=diag,
-        allow_skipped=True,
-    )
+    ctx.stages.record_outcome(py_lbl, run_cnt, fail_cnt, diag=diag, allow_skipped=True)
     return run_cnt, fail_cnt, diag
 
 
@@ -155,14 +151,10 @@ def _run_node_stage(
     syn_lbl = f"tests sur la syntaxe node ({label})"
     js_st = f"tests node ({label})"
     ts_ok, ts_diag = run_ts_checks_and_build(ctx, label, tests_dir)
-    if not ts_ok:
+    if not ts_ok or not has_node_test_files(tests_dir):
         ctx.stages.add(syn_lbl, "non exécutés")
         ctx.stages.add(js_st, "non exécutés")
-        return 1, 1, ts_diag
-    if not has_node_test_files(tests_dir):
-        ctx.stages.add(syn_lbl, "non exécutés")
-        ctx.stages.add(js_st, "non exécutés")
-        return 0, 0, ""
+        return (0, 0, "") if ts_ok else (1, 1, ts_diag)
     js_label = f"{label} (JS)"
     _, js_errs = node_checker([*scan_dirs, tests_dir], ctx.project_root)
     if js_errs:
@@ -170,8 +162,7 @@ def _run_node_stage(
         detail = "\n".join(f"  - {err}" for err in js_errs)
         ctx.stages.add(syn_lbl, "ko", detail)
         ctx.stages.add(js_st, "non exécutés")
-        hdr = f"=== SYNTAXE NODE KO {js_label} ({len(js_errs)}) ==="
-        return 1, 1, f"{hdr}\n{detail}"
+        return 1, 1, f"=== SYNTAXE NODE KO {js_label} ({len(js_errs)}) ===\n{detail}"
     ctx.stages.add(syn_lbl, "ok")
     run_cnt, fail_cnt, diag = node_runner(
         tests_dir,
@@ -184,6 +175,35 @@ def _run_node_stage(
     return run_cnt, fail_cnt, diag
 
 
+def _run_e2e_or_hook(
+    ctx: ExecutionContext,
+    total_failed: int,
+    blocks: List[str],
+    suite_label: Optional[str] = None,
+    hook_cmd: str = "",
+) -> Tuple[int, int]:
+    """Exécute le hook E2E d'une suite ou la suite E2E globale si 0 échec."""
+    # Règle métier stricte : les tests E2E dépendent des services amont
+    # (ex. watch_clipboard). Tout échec préalable (total_failed != 0) doit
+    # impérativement bloquer l'exécution des hooks E2E.
+    stage_lbl: str = f"tests e2e ({suite_label})" if suite_label else "tests e2e"
+    if not ctx.run_e2e or total_failed != 0:
+        ctx.stages.add(stage_lbl, "non exécutés")
+        return 0, 0
+    if suite_label is not None:
+        e_cnt, e_fail, e_diag = run_e2e_hook_command(
+            ctx.project_root, suite_label, hook_cmd, ctx.e2e_strict, ctx.failed_names
+        )
+    else:
+        e_cnt, e_fail, e_diag = run_e2e_suite(
+            ctx.project_root, strict=ctx.e2e_strict, failed_collector=ctx.failed_names
+        )
+    if e_diag:
+        blocks.append(e_diag)
+    ctx.stages.record_outcome(stage_lbl, e_cnt, e_fail, diag=e_diag, allow_skipped=True)
+    return e_cnt, e_fail
+
+
 def execute_all_suites(
     runner: Any,
     v8_cov_dir: Optional[str] = None,
@@ -193,43 +213,40 @@ def execute_all_suites(
     node_checker: Callable[..., Tuple[int, List[str]]] = check_node_syntax,
     node_runner: Callable[..., Tuple[int, int, str]] = run_node_tests,
 ) -> Tuple[int, int, List[str]]:
-    """Exécute toutes les suites Python, Node.js et E2E."""
+    """Exécute toutes les suites Python, Node.js et leurs hooks E2E."""
     ctx: ExecutionContext = _coerce_context(runner)
-    total_tests = 0
-    total_failed = 0
-    blocks: List[str] = []
+    total_tests, total_failed, blocks = 0, 0, []
     scan_dirs = resolve_scan_dirs(ctx.project_root, ctx.config)
+    e2e_hooks: Dict[str, str] = get_suite_e2e_hooks(ctx.config)
     for label, tests_dir, top_dir in discover_project_suites(
-        ctx.project_root,
-        ctx.config,
+        ctx.project_root, ctx.config
     ):
         r_cnt, f_cnt, diag = _run_python_stage(
-            ctx, label, tests_dir, top_dir, scan_dirs,
-            cov_data_file, cov_sources, py_runner,
+            ctx,
+            label,
+            tests_dir,
+            top_dir,
+            scan_dirs,
+            cov_data_file,
+            cov_sources,
+            py_runner,
         )
-        if diag:
-            blocks.append(diag)
         j_cnt, j_fail, j_diag = _run_node_stage(
-            ctx, label, tests_dir, scan_dirs,
-            v8_cov_dir, node_checker, node_runner,
+            ctx, label, tests_dir, scan_dirs, v8_cov_dir, node_checker, node_runner
         )
-        if j_diag:
-            blocks.append(j_diag)
+        blocks.extend(d for d in (diag, j_diag) if d)
         total_tests += r_cnt + j_cnt
         total_failed += f_cnt + j_fail
-    if ctx.run_e2e and total_failed == 0:
-        e_cnt, e_fail, e_diag = run_e2e_suite(
-            ctx.project_root,
-            strict=ctx.e2e_strict,
-            failed_collector=ctx.failed_names,
-        )
+        if label in e2e_hooks:
+            # Transmet total_failed (et non uniquement f_cnt + j_fail) : un échec
+            # dans une suite précédente (ex. watch_clipboard) bloque cet E2E.
+            h_cnt, h_fail = _run_e2e_or_hook(
+                ctx, total_failed, blocks, suite_label=label, hook_cmd=e2e_hooks[label]
+            )
+            total_tests += h_cnt
+            total_failed += h_fail
+    if not e2e_hooks:
+        e_cnt, e_fail = _run_e2e_or_hook(ctx, total_failed, blocks)
         total_tests += e_cnt
         total_failed += e_fail
-        if e_diag:
-            blocks.append(e_diag)
-        ctx.stages.record_outcome(
-            "tests e2e", e_cnt, e_fail, diag=e_diag, allow_skipped=True
-        )
-    else:
-        ctx.stages.add("tests e2e", "non exécutés")
     return total_tests, total_failed, blocks

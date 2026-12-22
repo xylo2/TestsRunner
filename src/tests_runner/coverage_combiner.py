@@ -26,12 +26,14 @@ def build_combined_coverage_report(
     cov_report, py_rate = reporter.format_report_with_rate()
     if js_rows:
         js_pct: float = (100.0 * js_hit / js_exec) if js_exec else 100.0
-        js_block: str = "\n".join([
-            "\nCouverture Node.js (V8) :",
-            "Fichier | Lignes | Couvertes | Taux | Manquantes",
-            *js_rows,
-            f"TOTAL JS | {js_exec} | {js_hit} | {js_pct:.1f}% | -",
-        ])
+        js_block: str = "\n".join(
+            [
+                "\nCouverture Node.js (V8) :",
+                "Fichier | Lignes | Couvertes | Taux | Manquantes",
+                *js_rows,
+                f"TOTAL JS | {js_exec} | {js_hit} | {js_pct:.1f}% | -",
+            ]
+        )
         cov_report = (cov_report + "\n" + js_block).strip()
     Path(coverage_file).write_text(cov_report, encoding="utf-8", newline="\n")
     py_exec: int = sum(r.executable for r in py_rows)

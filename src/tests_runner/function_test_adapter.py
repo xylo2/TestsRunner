@@ -27,9 +27,11 @@ class SimpleMonkeyPatch:
         old_val: str = os.environ.get(name, "")
         os.environ[name] = str(value)
         self._undo.append(
-            lambda: os.environ.__setitem__(name, old_val)
-            if had_old
-            else os.environ.pop(name, None)
+            lambda: (
+                os.environ.__setitem__(name, old_val)
+                if had_old
+                else os.environ.pop(name, None)
+            )
         )
 
     def delenv(self, name: str, raising: bool = True) -> None:
@@ -48,15 +50,17 @@ class SimpleMonkeyPatch:
         old_val: Any = getattr(target, name, None)
         setattr(target, name, value)
         self._undo.append(
-            lambda: setattr(target, name, old_val)
-            if had_attr
-            else delattr(target, name)
+            lambda: (
+                setattr(target, name, old_val) if had_attr else delattr(target, name)
+            )
         )
 
     def undo(self) -> None:
         """Restaure toutes les modifications appliquées dans l'ordre inverse."""
         while self._undo:
             self._undo.pop()()
+
+
 def _load_conftest_fixtures(tests_dir: str) -> Dict[str, Callable[..., Any]]:
     """Charge les fonctions marquées comme fixtures dans conftest.py."""
     conftest_path: str = os.path.join(tests_dir, "conftest.py")
@@ -144,9 +148,7 @@ def _wrap_test_function(
     return unittest.FunctionTestCase(_runner)
 
 
-def discover_function_tests(
-    start_dir: str, top_level_dir: str
-) -> unittest.TestSuite:
+def discover_function_tests(start_dir: str, top_level_dir: str) -> unittest.TestSuite:
     """Découvre les fonctions test_* top-level dans test_*.py."""
     suite = unittest.TestSuite()
     if not os.path.isdir(start_dir):

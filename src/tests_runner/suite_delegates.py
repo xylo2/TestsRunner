@@ -38,9 +38,15 @@ def run_node_cmd(
     proc: Optional[subprocess.Popen[str]] = None
     try:
         proc = subprocess.Popen(
-            cmd, cwd=executor.project_root, env=env, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-            errors="replace", **executor._isolated_popen_kwargs(),
+            cmd,
+            cwd=executor.project_root,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            **executor._isolated_popen_kwargs(),
         )
         combined: str = executor._stream_node_process(proc, progress_cb, label)
     except Exception as exc:
@@ -53,6 +59,8 @@ def run_node_cmd(
     if failed == 0:
         return total, 0, ""
     return total, failed, f"ÉCHECS {label} ({failed}/{total})\n{combined.strip()}"
+
+
 def run_unittest_suite(
     tests_dir: str,
     top_level_dir: Optional[str] = None,
@@ -70,8 +78,11 @@ def run_unittest_suite(
     )
     executor = SuiteExecutor(proj_root)
     res = executor.run_unittest_suite(
-        tests_dir, top_level_dir=top_level_dir, label=label,
-        test_ids=test_filter, cov_data_file=cov_data_file,
+        tests_dir,
+        top_level_dir=top_level_dir,
+        label=label,
+        test_ids=test_filter,
+        cov_data_file=cov_data_file,
         cov_sources=cov_sources,
     )
     if failed_collector is not None:
@@ -83,9 +94,7 @@ def run_python_suite(
     tests_dir: str, top_level_dir: Optional[str] = None, label: str = "python"
 ) -> Tuple[int, int, str]:
     """Compatibilité ascendante : exécute une suite unittest."""
-    return run_unittest_suite(
-        tests_dir, top_level_dir=top_level_dir, label=label
-    )
+    return run_unittest_suite(tests_dir, top_level_dir=top_level_dir, label=label)
 
 
 def run_node_tests(
@@ -107,7 +116,9 @@ def run_node_tests(
     proj_root: str = os.path.dirname(os.path.abspath(tests_dir))
     executor = SuiteExecutor(proj_root)
     res = executor.run_node_suite(
-        tests_dir, label=label, test_name_pattern=pattern,
+        tests_dir,
+        label=label,
+        test_name_pattern=pattern,
         node_v8_cov_dir=v8_cov_dir,
     )
     if failed_collector is not None:

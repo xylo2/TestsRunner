@@ -5,11 +5,10 @@
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
-import sys
 from typing import Dict, List, Optional, Protocol, Tuple
 
+from tests_runner.project_files import find_venv_binary
 from tests_runner.suite_helpers import find_node_binary
 
 
@@ -30,24 +29,12 @@ class TsExecutionTarget(Protocol):
 
 def find_npm_binary(search_root: Optional[Path] = None) -> Optional[str]:
     """Recherche l'exécutable npm à côté de node, dans venv ou PATH."""
-    candidates: List[Path] = []
+    extra_dirs: List[Path] = []
     node_bin: Optional[str] = find_node_binary(search_root)
     if node_bin:
-        node_dir: Path = Path(node_bin).resolve().parent
-        candidates.extend([node_dir / "npm.cmd", node_dir / "npm"])
-    py_dir: Path = Path(sys.executable).resolve().parent
-    candidates.extend([py_dir / "npm.cmd", py_dir / "npm"])
-    if search_root is not None:
-        for base in (search_root, search_root.parent, search_root.parent.parent):
-            for venv_name in (".venv", "venv"):
-                candidates.extend([
-                    base / venv_name / "Scripts" / "npm.cmd",
-                    base / venv_name / "bin" / "npm",
-                ])
-    for cand in candidates:
-        if cand.is_file():
-            return str(cand)
-    return shutil.which("npm.cmd") or shutil.which("npm")
+        extra_dirs.append(Path(node_bin).resolve().parent)
+    found = find_venv_binary(("npm",), search_root=search_root, extra_dirs=extra_dirs)
+    return found[1] if found is not None else None
 
 
 def get_package_scripts(suite_root: Path) -> Dict[str, str]:
@@ -150,8 +137,14 @@ def run_ts_checks_and_build(
         return False, f"=== TYPESCRIPT KO {label} ===\n{err_msg}"
     if has_tc:
         ok_tc, diag_tc = _execute_single_ts_step(
-            target, npm_bin, suite_root, "typecheck",
-            label, tc_lbl, "TYPECHECK TS", "typecheck TypeScript",
+            target,
+            npm_bin,
+            suite_root,
+            "typecheck",
+            label,
+            tc_lbl,
+            "TYPECHECK TS",
+            "typecheck TypeScript",
         )
         if not ok_tc:
             target.stages.add(bld_lbl, "non exécutés")
@@ -160,8 +153,14 @@ def run_ts_checks_and_build(
         target.stages.add(tc_lbl, "non exécutés")
     if has_build:
         return _execute_single_ts_step(
-            target, npm_bin, suite_root, "build",
-            label, bld_lbl, "BUILD TS", "build TypeScript",
+            target,
+            npm_bin,
+            suite_root,
+            "build",
+            label,
+            bld_lbl,
+            "BUILD TS",
+            "build TypeScript",
         )
     target.stages.add(bld_lbl, "non exécutés")
     return True, ""

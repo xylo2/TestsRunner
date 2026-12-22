@@ -11,6 +11,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from tests_runner.coverage_combiner import build_combined_coverage_report
 from tests_runner.env_discovery import resolve_scan_dirs
 
+
 def parse_cli_args(raw_argv: List[str]) -> argparse.Namespace:
     """Construit le parseur CLI et retourne les arguments analysés."""
     parser = argparse.ArgumentParser(description="Lanceur de tests et audit")
@@ -30,6 +31,7 @@ def parse_cli_args(raw_argv: List[str]) -> argparse.Namespace:
     parser.add_argument("--min-coverage", type=float, default=None)
     return parser.parse_args(raw_argv)
 
+
 def run_suites_with_coverage(
     project_root: str,
     config: Dict[str, Any],
@@ -42,6 +44,7 @@ def run_suites_with_coverage(
 ) -> Tuple[int, int, List[str]]:
     """Exécute les suites isolées sous coverage.py puis fusionne."""
     import coverage  # type: ignore[import-not-found]
+
     scan_dirs = resolve_scan_dirs(project_root, config)
     sources = [os.path.realpath(d) for d in (scan_dirs or [project_root])]
     with tempfile.TemporaryDirectory(prefix="tests_runner_cov_") as cov_dir:
@@ -55,8 +58,12 @@ def run_suites_with_coverage(
         cov.combine(data_paths=[cov_dir], strict=False)
         out_cov = coverage_file or os.path.join(cov_dir, "cov.txt")
         rate = build_combined_coverage_report(
-            scan_dirs, project_root, None, v8_dir,
-            out_cov, cov_data=cov.get_data(),
+            scan_dirs,
+            project_root,
+            None,
+            v8_dir,
+            out_cov,
+            cov_data=cov.get_data(),
         )
     if coverage_pct_file:
         Path(coverage_pct_file).write_text(

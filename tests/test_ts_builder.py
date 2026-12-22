@@ -72,7 +72,8 @@ class TestTsBuilderCascade(unittest.TestCase):
                 patch("tests_runner.stage_tracker.run_node_tests") as mock_node,
             ):
                 runner = ClipboardTestRunner(
-                    str(root), use_clipboard=False, console_log_file=str(log_file)
+                    str(root), use_clipboard=False, no_format=True,
+                    console_log_file=str(log_file),
                 )
                 rc = runner.run()
 
@@ -104,7 +105,8 @@ class TestTsBuilderCascade(unittest.TestCase):
                 patch("tests_runner.stage_tracker.run_node_tests") as mock_node,
             ):
                 runner = ClipboardTestRunner(
-                    str(root), use_clipboard=False, console_log_file=str(log_file)
+                    str(root), use_clipboard=False, no_format=True,
+                    console_log_file=str(log_file),
                 )
                 rc = runner.run()
 
@@ -155,7 +157,8 @@ class TestTsBuilderCascade(unittest.TestCase):
 
             with patch("tests_runner.ts_builder.subprocess.run", side_effect=fake_npm):
                 rc = ClipboardTestRunner(
-                    str(root), use_clipboard=False, console_log_file=str(log_file)
+                    str(root), use_clipboard=False, no_format=True,
+                    console_log_file=str(log_file),
                 ).run()
 
             self.assertEqual(rc, 0)

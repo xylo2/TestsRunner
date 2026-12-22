@@ -20,6 +20,7 @@ from tests_runner.diagnostic_compact import (
     resolve_caller_log_path,
 )
 from tests_runner.display_formatter import format_failure_summary
+from tests_runner.e2e_hooks import get_suite_e2e_hooks
 from tests_runner.env_discovery import (
     copy_to_clipboard,
     discover_project_suites,
@@ -34,6 +35,7 @@ from tests_runner.stage_tracker import (
 from tests_runner.suite_delegates import run_node_tests, run_unittest_suite
 from tests_runner.suite_helpers import truncate_diagnostic
 from tests_runner.syntax_checker import check_node_syntax
+
 
 class ClipboardTestRunner:
     """Exécute la réparation d'URLs, les audits et les suites de tests."""
@@ -112,52 +114,75 @@ class ClipboardTestRunner:
             node_runner=run_node_tests,
         )
 
+    def _run_audits_phase(self) -> Tuple[List[str], List[str], List[str]]:
+        """Exécute les audits préalables sauf si --skip-audit est actif."""
+        if self.skip_audit:
+            return [], [], []
+        return run_project_audits(
+            self.project_root,
+            self.config,
+            self.auto_fix,
+            check_only=self.audit_only,
+            allow_format=not self.no_format,
+        )
+
+    def _run_suites_phase(self, audit_errors: List[str]) -> Tuple[int, int, List[str]]:
+        """Exécute les suites selon le mode (audit seul, couverture ou direct)."""
+        if self.audit_only:
+            suites = discover_project_suites(self.project_root, self.config)
+            hooks = list(get_suite_e2e_hooks(self.config).keys())
+            self.stages.mark_audit_only(
+                [label for label, _, _ in suites], hook_labels=hooks
+            )
+            return 0, 0, []
+        if self.coverage_file or self.coverage_pct_file:
+            return run_suites_with_coverage(
+                self.project_root,
+                self.config,
+                self._execute_suites,
+                self.coverage_file,
+                self.coverage_pct_file,
+                self.min_coverage,
+                bool(self.failed_tests),
+                audit_errors,
+            )
+        return self._execute_suites()
+
     def _run_inner(self) -> int:
         """Exécute audits, suites et bilan à l'intérieur de la session."""
         self.stages.reset()
-        if self.skip_audit:
-            audit_errors: List[str] = []
-            audit_warnings: List[str] = []
-            repaired_files: List[str] = []
-        else:
-            audit_errors, audit_warnings, repaired_files = run_project_audits(
-                self.project_root,
-                self.config,
-                self.auto_fix,
-                check_only=self.audit_only,
-                allow_format=not self.no_format,
-            )
-        if self.audit_only:
-            total_tests, total_failed, blocks = 0, 0, []
-            suites = discover_project_suites(self.project_root, self.config)
-            self.stages.mark_audit_only([label for label, _, _ in suites])
-        elif self.coverage_file or self.coverage_pct_file:
-            total_tests, total_failed, blocks = run_suites_with_coverage(
-                self.project_root, self.config, self._execute_suites,
-                self.coverage_file, self.coverage_pct_file,
-                self.min_coverage, bool(self.failed_tests), audit_errors,
-            )
-        else:
-            total_tests, total_failed, blocks = self._execute_suites()
+        audit_errors, audit_warnings, repaired_files = self._run_audits_phase()
+        total_tests, total_failed, blocks = self._run_suites_phase(audit_errors)
         if (
-            not self.audit_only and not self.skip_audit
+            not self.audit_only
+            and not self.skip_audit
             and bool(self.config.get("audit_test_quality", True))
             and bool(self.config.get("fail_on_weak_tests", True))
-            and not audit_warnings and total_tests == 0
+            and not audit_warnings
+            and total_tests == 0
         ):
             audit_errors.append("Aucun test exécuté (0 test découvert)")
         append_audit_blocks(audit_errors, audit_warnings, blocks)
         return emit_runner_report(
-            total_tests, total_failed, audit_errors, repaired_files, blocks,
-            format_failure_summary(self.failed_names), self.console_log_file,
-            self.report_file, self.use_clipboard, self.clipboard_fn,
-            truncate_diagnostic, stage_lines=self.stages.lines,
+            total_tests,
+            total_failed,
+            audit_errors,
+            repaired_files,
+            blocks,
+            format_failure_summary(self.failed_names),
+            self.console_log_file,
+            self.report_file,
+            self.use_clipboard,
+            self.clipboard_fn,
+            truncate_diagnostic,
+            stage_lines=self.stages.lines,
         )
 
     def run(self) -> int:
         """Exécute le cycle complet et retourne 0 si succès, 1 sinon."""
         with ConsoleLogSession(self.console_log_file):
             return self._run_inner()
+
 
 def _strip_console_log_args(argv: List[str]) -> List[str]:
     """Retire les options --console-log(-file) existantes avant relance."""
@@ -174,6 +199,7 @@ def _strip_console_log_args(argv: List[str]) -> List[str]:
             continue
         cleaned.append(tok)
     return cleaned
+
 
 def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
     """Analyse les arguments CLI et exécute ClipboardTestRunner."""
@@ -211,6 +237,7 @@ def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
         e2e_strict=args.e2e_strict,
         no_format=args.no_format,
     ).run()
+
 
 def main() -> int:
     """Point d'entrée console script installé via pyproject.toml."""

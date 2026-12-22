@@ -25,6 +25,7 @@ from tests_runner.code_size_checker import (
 )
 from tests_runner.effective_lines import get_effective_line_set
 
+
 def measure_file_effective_lines(
     rel_path: str,
     source: str,
@@ -53,8 +54,10 @@ def measure_file_effective_lines(
     m_lim = int(cfg.get("max_file_lines", MAX_FILE_LINES))
     return eff_count, w_lim, m_lim
 
+
 def check_e2e_sizes(
-    project_root: str, e2e_script: Optional[Path] = None,
+    project_root: str,
+    e2e_script: Optional[Path] = None,
     warn_e2e_lines: int = WARN_E2E_FILE_LINES,
     max_e2e_lines: int = MAX_E2E_FILE_LINES,
     warn_func_lines: int = WARN_FUNCTION_LINES,
@@ -63,7 +66,10 @@ def check_e2e_sizes(
     """Contrôle la taille effective du lanceur E2E et des dossiers e2e/."""
     out_lists: Tuple[List[str], List[str], List[str]] = ([], [], [])
     bounds: Tuple[int, int, int, int] = (
-        warn_e2e_lines, max_e2e_lines, warn_func_lines, max_func_lines
+        warn_e2e_lines,
+        max_e2e_lines,
+        warn_func_lines,
+        max_func_lines,
     )
     seen: Set[str] = set()
     excluded: Set[str] = SKIP_DIRS - {"tests"}
@@ -73,9 +79,7 @@ def check_e2e_sizes(
         rel_s: str = os.path.relpath(real_s, project_root).replace("\\", "/")
         _audit_single_file_sizes(real_s, rel_s, ".py", bounds, out_lists)
     for curr_root, dirs, files in os.walk(project_root):
-        dirs[:] = sorted(
-            d for d in dirs if d not in excluded and not d.startswith(".")
-        )
+        dirs[:] = sorted(d for d in dirs if d not in excluded and not d.startswith("."))
         if os.path.basename(curr_root).lower() != "e2e":
             continue
         for fname in sorted(files):
@@ -91,8 +95,10 @@ def check_e2e_sizes(
             _audit_single_file_sizes(full_path, rel_p, ext, bounds, out_lists)
     return out_lists
 
+
 def check_test_suite_sizes(
-    test_dirs: List[str], base_dir: str,
+    test_dirs: List[str],
+    base_dir: str,
     warn_test_file_lines: int = WARN_TEST_FILE_LINES,
     max_test_file_lines: int = MAX_TEST_FILE_LINES,
     warn_test_func_lines: int = WARN_TEST_FUNC_LINES,
@@ -101,8 +107,10 @@ def check_test_suite_sizes(
     """Contrôle la taille effective des fichiers et fonctions de tests unitaires."""
     out_lists: Tuple[List[str], List[str], List[str]] = ([], [], [])
     bounds: Tuple[int, int, int, int] = (
-        warn_test_file_lines, max_test_file_lines,
-        warn_test_func_lines, max_test_func_lines,
+        warn_test_file_lines,
+        max_test_file_lines,
+        warn_test_func_lines,
+        max_test_func_lines,
     )
     excluded: Set[str] = (SKIP_DIRS - {"tests"}) | {"e2e"}
     seen: Set[str] = set()
@@ -116,9 +124,8 @@ def check_test_suite_sizes(
             for fname in sorted(files):
                 ext: str = os.path.splitext(fname)[1].lower()
                 is_unit: bool = (
-                    (ext == ".py" and fname.startswith("test_"))
-                    or fname.endswith(".test.js")
-                )
+                    ext == ".py" and fname.startswith("test_")
+                ) or fname.endswith(".test.js")
                 if not is_unit:
                     continue
                 full_p: str = os.path.realpath(os.path.join(curr_root, fname))
@@ -128,7 +135,11 @@ def check_test_suite_sizes(
                 seen.add(norm_k)
                 rel_p: str = os.path.relpath(full_p, base_dir).replace("\\", "/")
                 _audit_single_file_sizes(
-                    full_p, rel_p, ext, bounds, out_lists,
+                    full_p,
+                    rel_p,
+                    ext,
+                    bounds,
+                    out_lists,
                     include_js_test_cases=True,
                 )
     return out_lists

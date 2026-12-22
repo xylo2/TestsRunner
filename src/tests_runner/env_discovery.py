@@ -121,6 +121,7 @@ def copy_to_clipboard(text: str) -> None:
     """Copie text dans le presse-papier système via tkinter."""
     try:
         import tkinter as tk
+
         root = tk.Tk()
         root.withdraw()
         root.clipboard_clear()

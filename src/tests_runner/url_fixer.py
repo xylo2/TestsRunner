@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from tests_runner.project_files import DEFAULT_EXCLUDED_DIRS
 from tests_runner.url_rules import (
     KNOWN_SIBLING_REPOS,
     PKG_TO_REPO,
@@ -25,15 +26,24 @@ __all__ = [
     "repair_project_urls",
 ]
 
-EXCLUDED_DIRS: Set[str] = {
-    ".venv", "venv", "env", "__pycache__", ".git", ".idea", ".vscode",
-    "build", "dist", "node_modules", ".watch_clipboard", ".native_host",
-}
+EXCLUDED_DIRS: Set[str] = DEFAULT_EXCLUDED_DIRS
 TARGET_EXTS: Set[str] = {
-    ".py", ".js", ".ts", ".html", ".css", ".svg",
-    ".json", ".md", ".ini", ".toml", ".txt", ".yml", ".yaml",
+    ".py",
+    ".js",
+    ".ts",
+    ".html",
+    ".css",
+    ".svg",
+    ".json",
+    ".md",
+    ".ini",
+    ".toml",
+    ".txt",
+    ".yml",
+    ".yaml",
 }
 DEFAULT_TEMP_ARTIFACTS: Tuple[str, ...] = ("iaexport", "verification_liens.txt")
+
 
 def _repair_chrome_manifest_wildcards(raw_text: str) -> str:
     """Restaure les motifs wildcard Chrome MV3 altérés."""
@@ -59,6 +69,7 @@ def _repair_chrome_manifest_wildcards(raw_text: str) -> str:
     proto_sep: str = "".join(("https", ":", "//"))
     return repaired.replace(scheme + proto_sep, scheme)
 
+
 def cleanup_temp_files(
     root_dir: Path,
     extra_artifacts: Iterable[str] = (),
@@ -77,7 +88,7 @@ def cleanup_temp_files(
                 candidate.unlink()
             removed += 1
     for curr_root, dirs, files in os.walk(root_dir):
-        dirs[:] = sorted(d for d in dirs if d not in EXCLUDED_DIRS)
+        dirs[:] = sorted(d for d in dirs if d not in DEFAULT_EXCLUDED_DIRS)
         for fname in sorted(files):
             if fname.startswith(".tmp_shared_"):
                 fpath: Path = Path(curr_root, fname)
@@ -87,6 +98,7 @@ def cleanup_temp_files(
                     fpath.unlink(missing_ok=True)
                 removed += 1
     return removed
+
 
 def _process_single_url_file(
     fpath: Path,
@@ -112,6 +124,7 @@ def _process_single_url_file(
         fpath.write_text(repaired, encoding="utf-8", newline="\n")
     return modified
 
+
 def repair_project_urls(
     root_dir: Path,
     extra_excluded_dirs: Iterable[str] = (),
@@ -129,7 +142,7 @@ def repair_project_urls(
         check_only=check_only,
         found_artifacts=found_artifacts,
     )
-    excluded: Set[str] = EXCLUDED_DIRS | set(extra_excluded_dirs)
+    excluded: Set[str] = DEFAULT_EXCLUDED_DIRS | set(extra_excluded_dirs)
     eff_repo: str = repo_name.strip() or root_dir.resolve().name
     results: Dict[str, int] = {}
     for curr_root, dirs, files in os.walk(root_dir):

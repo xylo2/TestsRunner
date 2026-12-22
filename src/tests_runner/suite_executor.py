@@ -26,11 +26,14 @@ from tests_runner.suite_helpers import (
     find_node_binary,
     truncate_diagnostic,
 )
-from tests_runner.worker_script import WORKER_SCRIPT
 
 __all__ = [
-    "SuiteExecutor", "_format_suite_diagnostics", "filter_suite_by_ids",
-    "run_node_tests", "run_python_suite", "run_unittest_suite",
+    "SuiteExecutor",
+    "_format_suite_diagnostics",
+    "filter_suite_by_ids",
+    "run_node_tests",
+    "run_python_suite",
+    "run_unittest_suite",
     "truncate_diagnostic",
 ]
 
@@ -51,6 +54,7 @@ class SuiteExecutor:
         no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         new_grp = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
         return {"stdin": subprocess.DEVNULL, "creationflags": no_win | new_grp}
+
     @staticmethod
     def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
         """Termine le processus worker et toute sa descendance."""
@@ -58,13 +62,16 @@ class SuiteExecutor:
             no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
             subprocess.run(
                 ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                capture_output=True, timeout=5.0, creationflags=no_win,
+                capture_output=True,
+                timeout=5.0,
+                creationflags=no_win,
             )
         else:
             proc.kill()
 
     def _stream_worker_process(
-        self, proc: subprocess.Popen[str],
+        self,
+        proc: subprocess.Popen[str],
         progress_cb: Optional[Callable[[str], None]],
         label: str,
     ) -> Tuple[Dict[str, Any], List[str]]:
@@ -76,10 +83,10 @@ class SuiteExecutor:
             assert proc.stdout is not None
             for line in proc.stdout:
                 if line.startswith("__TOTAL__:"):
-                    total = int(line[len("__TOTAL__:"):].strip() or 0)
+                    total = int(line[len("__TOTAL__:") :].strip() or 0)
                 elif line.startswith("__EVENT__:"):
                     idx += 1
-                    ev = json.loads(line[len("__EVENT__:"):].strip())
+                    ev = json.loads(line[len("__EVENT__:") :].strip())
                     name = str(ev.get("name", ""))
                     status = str(ev.get("status", "ok"))
                     if status == "fail":
@@ -91,7 +98,7 @@ class SuiteExecutor:
                         msg = format_test_event(idx, total, name, status, det)
                         print(msg, flush=True)
                 elif line.startswith("__WORKER_JSON__:"):
-                    raw_j = line[len("__WORKER_JSON__:"):].strip()
+                    raw_j = line[len("__WORKER_JSON__:") :].strip()
                     worker_res = json.loads(raw_j)
                 else:
                     raw_lines.append(line)
@@ -100,8 +107,58 @@ class SuiteExecutor:
             if proc.stdout is not None:
                 proc.stdout.close()
         return worker_res, raw_lines
+
+    def _spawn_unittest_worker(
+        self,
+        targets: List[str],
+        eff_top: str,
+        label: str,
+        test_ids: Optional[List[str]],
+        cov_data_file: Optional[str],
+        cov_sources: Optional[List[str]],
+    ) -> subprocess.Popen[str]:
+        """Démarre le sous-processus worker isolé `python -m tests_runner.worker`."""
+        runner_src: str = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        prev_py_path: str = os.environ.get("PYTHONPATH", "")
+        merged_py_path: str = (
+            f"{runner_src}{os.pathsep}{prev_py_path}" if prev_py_path else runner_src
+        )
+        cmd: List[str] = [
+            sys.executable,
+            "-u",
+            "-m",
+            "tests_runner.worker",
+            json.dumps(targets),
+            eff_top,
+            self.project_root,
+            label,
+            json.dumps(test_ids or []),
+            cov_data_file or "",
+            json.dumps(cov_sources or []),
+        ]
+        env = {
+            **os.environ,
+            "PYTHONPATH": merged_py_path,
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
+            "WATCH_CLIPBOARD_SKIP_STOP": "1",
+        }
+        return subprocess.Popen(
+            cmd,
+            cwd=self.project_root,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            **self._isolated_popen_kwargs(),
+        )
+
     def run_unittest_suite(
-        self, tests_dir: str, top_level_dir: Optional[str] = None,
+        self,
+        tests_dir: str,
+        top_level_dir: Optional[str] = None,
         label: str = "python",
         progress_cb: Optional[Callable[[str], None]] = None,
         test_ids: Optional[List[str]] = None,
@@ -116,19 +173,8 @@ class SuiteExecutor:
             return 0, 0, ""
         hdr = format_group_header(f"{label}/core", f"{len(targets)} fichiers")
         print(hdr, flush=True)
-        cmd: List[str] = [
-            sys.executable, "-u", "-c", WORKER_SCRIPT, json.dumps(targets),
-            eff_top, self.project_root, label, json.dumps(test_ids or []),
-            cov_data_file or "", json.dumps(cov_sources or []),
-        ]
-        env = {
-            **os.environ, "PYTHONUTF8": "1",
-            "PYTHONIOENCODING": "utf-8", "WATCH_CLIPBOARD_SKIP_STOP": "1",
-        }
-        proc = subprocess.Popen(
-            cmd, cwd=self.project_root, env=env, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-            errors="replace", **self._isolated_popen_kwargs(),
+        proc = self._spawn_unittest_worker(
+            targets, eff_top, label, test_ids, cov_data_file, cov_sources
         )
         try:
             worker_res, raw_lines = self._stream_worker_process(
@@ -141,9 +187,12 @@ class SuiteExecutor:
         if not diag and (int(worker_res.get("failed", 0)) > 0 or proc.returncode != 0):
             diag = "".join(raw_lines)
         return int(worker_res["total"]), int(worker_res["failed"]), diag
+
     def _stream_node_process(
-        self, proc: subprocess.Popen[str],
-        progress_cb: Optional[Callable[[str], None]], label: str,
+        self,
+        proc: subprocess.Popen[str],
+        progress_cb: Optional[Callable[[str], None]],
+        label: str,
     ) -> str:
         """Lit node --test, colore/numérote et collecte les échecs."""
         raw_lines: List[str] = []
@@ -171,7 +220,9 @@ class SuiteExecutor:
         return "".join(raw_lines)
 
     def run_node_suite(
-        self, tests_dir: str, label: str = "node",
+        self,
+        tests_dir: str,
+        label: str = "node",
         progress_cb: Optional[Callable[[str], None]] = None,
         test_name_pattern: Optional[str] = None,
         node_v8_cov_dir: Optional[str] = "",
@@ -187,11 +238,7 @@ class SuiteExecutor:
             return 0, 0, ""
         print(format_group_header(label, f"{len(targets)} fichiers"), flush=True)
         node_bin = find_node_binary(Path(self.project_root)) or "node"
-        extra = (
-            ["--test-name-pattern", test_name_pattern]
-            if test_name_pattern
-            else []
-        )
+        extra = ["--test-name-pattern", test_name_pattern] if test_name_pattern else []
         cmd = [node_bin, "--test", "--test-reporter=spec", *extra, *targets]
         env = {**os.environ, "PYTHONUTF8": "1"}
         if node_v8_cov_dir:

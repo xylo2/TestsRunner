@@ -36,18 +36,12 @@ def parse_failed_tests_arg(raw_arg: str) -> List[str]:
             parsed = json.loads(source)
             if isinstance(parsed, list):
                 return [
-                    tok
-                    for item in parsed
-                    if (tok := _normalize_test_token(str(item)))
+                    tok for item in parsed if (tok := _normalize_test_token(str(item)))
                 ]
         except json.JSONDecodeError:
             pass
     sep_norm: str = source.replace("|", " ").replace(",", " ")
-    return [
-        tok
-        for part in sep_norm.split()
-        if (tok := _normalize_test_token(part))
-    ]
+    return [tok for part in sep_norm.split() if (tok := _normalize_test_token(part))]
 
 
 def _merge_multiline_arrays(text: str) -> List[str]:
@@ -93,6 +87,7 @@ def _parse_simple_toml(text: str) -> Dict[str, Any]:
     """Parse minimaliste de [tool.tests-runner] pour Python < 3.11."""
     result: Dict[str, Any] = {}
     section: str = ""
+    sub_tables = ("canonical_domains", "url_replacements", "e2e_hooks")
     for line in _merge_multiline_arrays(text):
         if line.startswith("[") and line.endswith("]"):
             section = line.lstrip("[").rstrip("]").strip()
@@ -104,10 +99,10 @@ def _parse_simple_toml(text: str) -> Dict[str, Any]:
         val: Any = _parse_scalar_or_list(val_part.strip())
         if section == "tool.tests-runner":
             result[key] = val
-        elif section == "tool.tests-runner.canonical_domains":
-            result.setdefault("canonical_domains", {})[key] = val
-        elif section == "tool.tests-runner.url_replacements":
-            result.setdefault("url_replacements", {})[key] = val
+        elif section.startswith("tool.tests-runner."):
+            sub_name: str = section.split(".", 2)[2]
+            if sub_name in sub_tables:
+                result.setdefault(sub_name, {})[key] = val
     return result
 
 

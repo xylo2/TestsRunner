@@ -13,12 +13,25 @@ JS_FUNC_RE = re.compile(
     r"([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*\{)"
 )
 JS_CONTROL_WORDS: Set[str] = {
-    "if", "for", "while", "switch", "catch", "constructor", "return",
+    "if",
+    "for",
+    "while",
+    "switch",
+    "catch",
+    "constructor",
+    "return",
 }
-JS_STRING_RE = re.compile(
-    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`'
-)
+JS_STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`')
 MAX_JS_CODE_LEN: int = 88
+
+
+def strip_js_comments_and_strings(line: str) -> str:
+    """Retire commentaires et littéraux chaîne d'une ligne JS/TS."""
+    no_blk: str = re.sub(r"/\*.*?\*/", "", line)
+    no_str: str = JS_STRING_RE.sub('""', no_blk)
+    no_bt: str = re.sub(r"`[^`]*", "", no_str)
+    slash_idx: int = no_bt.find("//")
+    return no_bt[:slash_idx] if slash_idx != -1 else no_bt
 
 
 def extract_js_func_name(line: str) -> str:
@@ -45,6 +58,8 @@ def _has_preceding_comment(lines: List[str], func_idx: int) -> bool:
     if prev_txt.startswith("// Copyright "):
         return False
     return prev_txt.startswith("//") or prev_txt.endswith("*/")
+
+
 def apply_js_auto_fix(
     full_path: str,
     source: str,
@@ -78,17 +93,14 @@ def apply_js_auto_fix(
     return new_source
 
 
-def audit_js_source(
-    source: str, rel_path: str, violations: List[str]
-) -> None:
+def audit_js_source(source: str, rel_path: str, violations: List[str]) -> None:
     """Vérifie commentaires de fonction et compacité des lignes JS."""
     lines: List[str] = source.splitlines()
     for idx, raw_line in enumerate(lines, start=1):
         fn_name: str = extract_js_func_name(raw_line)
         if fn_name and not _has_preceding_comment(lines, idx - 1):
             violations.append(
-                f"{rel_path}::{fn_name} (ligne {idx}): "
-                "commentaire de fonction manquant"
+                f"{rel_path}::{fn_name} (ligne {idx}): commentaire de fonction manquant"
             )
         stripped: str = raw_line.strip()
         if not stripped or stripped.startswith(("//", "/*", "*")):
