@@ -31,14 +31,26 @@ class ConsoleTeeStream(io.TextIOBase):
     def write(self, s: str) -> int:
         """Transmet s au flux d'origine et sa version brute au log."""
         written: int = self._target.write(s)
-        self._log.write(strip_ansi(s))
-        self._log.flush()
+        if not getattr(self._log, "closed", False):
+            try:
+                self._log.write(strip_ansi(s))
+                self._log.flush()
+            except ValueError:
+                pass
         return written
 
     def flush(self) -> None:
         """Vide immédiatement les tampons console et fichier."""
-        self._target.flush()
-        self._log.flush()
+        if not getattr(self._target, "closed", False):
+            try:
+                self._target.flush()
+            except ValueError:
+                pass
+        if not getattr(self._log, "closed", False):
+            try:
+                self._log.flush()
+            except ValueError:
+                pass
 
 
 class ConsoleLogSession:

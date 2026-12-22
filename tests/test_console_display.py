@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from tests_runner.console_tee import ConsoleLogSession, strip_ansi
+from tests_runner.console_tee import ConsoleLogSession, ConsoleTeeStream, strip_ansi
 from tests_runner.diagnostic_compact import build_ai_log_path
 from tests_runner.display_formatter import (
     format_failure_summary,
@@ -33,6 +33,21 @@ class TestConsoleDisplay(unittest.TestCase):
             saved: str = log_file.read_text(encoding="utf-8")
             self.assertEqual(saved, "✔ [1/2] test_demo\nstderr_warn\n")
 
+    def test_console_tee_stream_flush_and_write_on_closed_file(self) -> None:
+        """Ignore ValueError si flush() ou write() est appelé après fermeture."""
+        with tempfile.TemporaryDirectory() as tmp:
+            target_path: Path = Path(tmp, "target.txt")
+            log_path: Path = Path(tmp, "log.txt")
+            target_f = target_path.open("w", encoding="utf-8")
+            log_f = log_path.open("w", encoding="utf-8")
+            tee = ConsoleTeeStream(target_f, log_f)
+            log_f.close()
+            tee.flush()
+            self.assertEqual(tee.write("message apres fermeture\n"), 24)
+            target_f.close()
+            tee.flush()
+            self.assertTrue(log_f.closed)
+            self.assertTrue(target_f.closed)
     def test_console_log_session_captures_unhandled_exception(self) -> None:
         """Enregistre le traceback dans .log et .summary.log en cas de crash."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -47,6 +62,7 @@ class TestConsoleDisplay(unittest.TestCase):
             )
             self.assertIn("ERREUR CRITIQUE (RuntimeError)", summary_txt)
             self.assertIn("boom_in_runner", summary_txt)
+
     def test_should_use_color_respects_env_flags(self) -> None:
         """Priorise NO_COLOR sur FORCE_COLOR=1."""
         prev_no = os.environ.get("NO_COLOR")
