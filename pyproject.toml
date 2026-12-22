@@ -10,7 +10,10 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "GPL-3.0-or-later"
 authors = [{ name = "Utilisateur_A" }]
-dependencies = []
+dependencies = [
+    "coverage>=7.0",
+    "ruff>=0.6.0",
+]
 
 [project.scripts]
 run-tests-clip = "tests_runner.runner:main"

@@ -52,6 +52,8 @@ def wrap_py_docstring(
             out.extend(f"{indent}{w}" for w in wrapped)
     out.append(f"{indent}{q}")
     return out
+
+
 def _find_fstring_safe_spaces(body: str) -> List[int]:
     """Repère les indices d'espaces situés hors accolades et guillemets."""
     safe_spaces: List[int] = []
@@ -105,6 +107,8 @@ def split_code_and_comment(tail: str) -> Tuple[str, str]:
     if not comment_match:
         return tail, ""
     return tail[: comment_match.start()], comment_match.group(0)
+
+
 def _is_adjacent_str(
     tokens: List[tokenize.TokenInfo], sig_indices: List[int], pos: int, check_next: bool
 ) -> bool:

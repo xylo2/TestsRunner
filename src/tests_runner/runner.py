@@ -46,6 +46,8 @@ def _ensure_utf8_console() -> None:
                 reconf(encoding="utf-8", errors="replace")
             except Exception:
                 pass
+
+
 class ClipboardTestRunner:
     """Exécute la réparation d'URLs, les audits et les suites de tests."""
 
@@ -122,6 +124,7 @@ class ClipboardTestRunner:
             node_checker=check_node_syntax,
             node_runner=run_node_tests,
         )
+
     def _run_audits_phase(self) -> Tuple[List[str], List[str], List[str]]:
         """Exécute les audits préalables sauf si --skip-audit est actif."""
         if self.skip_audit:
@@ -190,6 +193,8 @@ class ClipboardTestRunner:
         """Exécute le cycle complet et retourne 0 si succès, 1 sinon."""
         with ConsoleLogSession(self.console_log_file):
             return self._run_inner()
+
+
 def _strip_console_log_args(argv: List[str]) -> List[str]:
     """Retire les options --console-log(-file) existantes avant relance."""
     cleaned: List[str] = []

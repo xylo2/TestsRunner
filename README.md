@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/xylo2/TestsRunner/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/xylo2/TestsRunner/actions/workflows/ci.yml)
 
-**TestsRunner** est une librairie Python autonome (zéro dépendance externe)
-conçue pour unifier l'exécution des tests automatisés, la réparation
-systématique des URLs en amont des tests, le formatage Python, la chaîne
-TypeScript, les contrôles qualité dédiés aux workflows IA et la couverture.
+**TestsRunner** est une librairie Python dédiée à l'unification des tests
+automatisés, la réparation systématique des URLs en amont des tests, le
+formatage Python (`ruff`), la chaîne TypeScript, les contrôles qualité
+dédiés aux workflows IA et la mesure de couverture (`coverage`).
 
 ---
 
@@ -16,8 +16,9 @@ TypeScript, les contrôles qualité dédiés aux workflows IA et la couverture.
     doubles protocoles (`url_fixer`).
   * Purge automatique des artefacts temporaires (`iaexport`,
     `verification_liens.txt` et fichiers configurés).
-  * Formatage Python automatique (`ruff format` ou `black --line-length 88`
-    avant audit en local, désactivable via `--no-format` ou `auto_format`).
+  * Formatage Python automatique (`ruff format --line-length 88` installé
+    par défaut, ou `black` en repli, désactivable via `--no-format` ou
+    `auto_format`).
 * **Exécution multi-langages, TypeScript & E2E** :
   * Détection automatique de `package.json` dans chaque suite et exécution
     en cascade `npm run typecheck` -> `npm run build` -> `node --test`
@@ -38,8 +39,8 @@ TypeScript, les contrôles qualité dédiés aux workflows IA et la couverture.
   * Blocage des séquences littérales de 3 backticks dans les sources.
   * Contrôle des seuils de taille (fichiers ≤ 250 lignes, avertissement > 35
     lignes/fonction, erreur > 50 lignes/fonction).
-* **Couverture de code sans dépendance** : calcul ligne par ligne via les
-  modules standard `trace`, `ast` et `tokenize` (avec seuil `--min-coverage`).
+* **Couverture de code intégrée (`coverage.py`)** : fusion multi-workers
+  isolés et calcul ligne par ligne (avec seuil `--min-coverage`).
 * **Intégration presse-papier & CI/IDE** : copie automatique du diagnostic
   tronqué en cas d'erreur et génération de rapports fichiers.
 ---
