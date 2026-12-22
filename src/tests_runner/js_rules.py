@@ -6,12 +6,13 @@ import re
 from typing import List, Set, Tuple
 
 JS_FUNC_RE = re.compile(
-    r"^\s*(?:export\s+)?(?:async\s+)?(?:"
+    r"^\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:"
     r"function\s+([A-Za-z_$][\w$]*)\s*\(|"
     r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*"
     r"(?:async\s*)?\([^)]*\)\s*=>|"
     r"([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*\{)"
 )
+JS_TEST_CASE_RE = re.compile(r"^\s*(?:test|it)\s*\(\s*([\"'`])(.+?)\1")
 JS_CONTROL_WORDS: Set[str] = {
     "if",
     "for",
@@ -34,8 +35,13 @@ def strip_js_comments_and_strings(line: str) -> str:
     return no_bt[:slash_idx] if slash_idx != -1 else no_bt
 
 
-def extract_js_func_name(line: str) -> str:
-    """Retourne le nom de la fonction déclarée sur line, ou chaîne vide."""
+def extract_js_func_name(line: str, include_test_cases: bool = False) -> str:
+    """Retourne le nom de la fonction (ou test/it) sur line, ou vide."""
+    if include_test_cases and "{" in line:
+        tc_match = JS_TEST_CASE_RE.match(line)
+        if tc_match:
+            raw_title: str = tc_match.group(2).strip()
+            return raw_title[:36] if len(raw_title) > 36 else raw_title
     match = JS_FUNC_RE.match(line)
     if not match:
         return ""

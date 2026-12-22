@@ -21,6 +21,33 @@ def find_python_formatter(
     )
 
 
+def _run_external_formatter(
+    tool_name: str, bin_path: str, existing: List[str], root: str, line_len: int
+) -> bool:
+    """Exécute ruff format ou black sur les répertoires donnés."""
+    sub_args: List[str] = ["format"] if tool_name == "ruff" else []
+    cmd: List[str] = [
+        bin_path,
+        *sub_args,
+        "--quiet",
+        "--line-length",
+        str(line_len),
+        *existing,
+    ]
+    try:
+        subprocess.run(
+            cmd,
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=60.0,
+            check=False,
+        )
+        return True
+    except Exception:
+        return False
+
+
 def format_python_dirs(
     scan_dirs: List[str],
     project_root: str,
@@ -35,29 +62,17 @@ def format_python_dirs(
     tool_name: Optional[str] = None
     if found is not None:
         tool_name, bin_path = found
-        sub_args: List[str] = ["format"] if tool_name == "ruff" else []
-        cmd: List[str] = [
-            bin_path,
-            *sub_args,
-            "--quiet",
-            "--line-length",
-            str(line_length),
-            *existing,
-        ]
-        try:
-            subprocess.run(
-                cmd,
-                cwd=project_root,
-                capture_output=True,
-                text=True,
-                timeout=60.0,
-                check=False,
-            )
-        except Exception:
+        if not _run_external_formatter(
+            tool_name, bin_path, existing, project_root, line_length
+        ):
             tool_name = None
     wrapped_cnt: int = wrap_directory_long_lines(
         existing, project_root, limit=line_length, extra_excluded=extra_excluded
     )
+    if wrapped_cnt > 0 and found is not None and tool_name is not None:
+        _run_external_formatter(
+            tool_name, bin_path, existing, project_root, line_length
+        )
     if tool_name is not None:
         return tool_name
     return "line_wrapper" if wrapped_cnt > 0 else None

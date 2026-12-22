@@ -4,14 +4,16 @@
 
 import ast
 import os
-import re
 from typing import Iterable, List, Set, Tuple
 
 from tests_runner.effective_lines import (
     count_effective_in_range,
     get_effective_line_set,
 )
-from tests_runner.js_rules import strip_js_comments_and_strings
+from tests_runner.js_rules import (
+    extract_js_func_name,
+    strip_js_comments_and_strings,
+)
 from tests_runner.project_files import DEFAULT_EXCLUDED_DIRS, iter_project_files
 
 WARN_FILE_LINES: int = 210
@@ -29,20 +31,6 @@ MAX_FUNCTION_LINES: int = 50
 TARGET_EXTENSIONS: Set[str] = {".py", ".js", ".css", ".html"}
 E2E_EXTENSIONS: Set[str] = {".py", ".js"}
 SKIP_DIRS: Set[str] = set(DEFAULT_EXCLUDED_DIRS) | {"tests"}
-JS_FUNC_RE = re.compile(
-    r"^\s*(?:async\s+)?(?:function\s+([A-Za-z_$][\w$]*)|"
-    r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>|"
-    r"([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*\{)"
-)
-JS_TEST_CASE_RE = re.compile(r"^\s*(?:test|it)\s*\(\s*([\"'`])(.+?)\1")
-JS_CONTROL_KEYWORDS: Set[str] = {
-    "if",
-    "for",
-    "while",
-    "switch",
-    "catch",
-    "constructor",
-}
 
 
 def _classify_function_span(
@@ -99,22 +87,6 @@ def _check_python_functions(
     return warnings_out, errors_out
 
 
-def _extract_js_func_name(line: str, include_test_cases: bool = False) -> str:
-    """Extrait le nom d'une fonction JS (ou bloc test/it) ou retourne vide."""
-    if include_test_cases and "{" in line:
-        tc_match = JS_TEST_CASE_RE.match(line)
-        if tc_match:
-            raw_title: str = tc_match.group(2).strip()
-            return raw_title[:36] if len(raw_title) > 36 else raw_title
-    match = JS_FUNC_RE.match(line)
-    if not match or "{" not in line:
-        return ""
-    for grp in match.groups():
-        if grp and grp not in JS_CONTROL_KEYWORDS:
-            return grp
-    return ""
-
-
 def _brace_delta(raw_line: str) -> int:
     """Calcule la variation nette d'accolades hors chaînes et commentaires."""
     cleaned: str = strip_js_comments_and_strings(raw_line)
@@ -136,8 +108,8 @@ def _check_js_functions(
     total: int = len(lines)
     while idx < total:
         func_name: str = ""
-        if (idx + 1) in effective_lines:
-            func_name = _extract_js_func_name(lines[idx], include_test_cases)
+        if (idx + 1) in effective_lines and "{" in lines[idx]:
+            func_name = extract_js_func_name(lines[idx], include_test_cases)
         if not func_name:
             idx += 1
             continue

@@ -17,7 +17,6 @@ from tests_runner.diagnostic_compact import (
     write_ai_log,
 )
 
-
 class TestDiagnosticCompact(unittest.TestCase):
     """Vérifie le regroupement qualité et l'export .summary.log."""
 
@@ -89,23 +88,24 @@ class TestDiagnosticCompact(unittest.TestCase):
         self.assertIn("ERREURS QUALITÉ CODE", out_ko.getvalue())
 
     def test_size_errors_grouped_into_functions_and_files(self) -> None:
-        """Sépare les erreurs > 250 et > 50 lignes en sous-sections."""
+        """Sépare les erreurs de taille en sous-sections avec seuils configurés."""
         sample_errs = [
             "err.py: SPDX manquant",
-            "big.js: 277 lignes > 250",
-            "panel.js::open (ligne 123): 77 lignes > 50",
+            "big.js: 310 lignes > 300",
+            "panel.js::open (ligne 123): 77 lignes > 65",
         ]
+        custom_cfg = {"max_file_lines": 300, "max_function_lines": 65}
         blocks: list[str] = []
-        append_audit_blocks(sample_errs, [], blocks)
+        append_audit_blocks(sample_errs, [], blocks, config=custom_cfg)
         rendered: str = "\n\n".join(blocks)
         self.assertIn("=== ERREURS QUALITÉ CODE ===", rendered)
         self.assertIn("  - err.py: SPDX manquant", rendered)
         self.assertIn(
-            "Fonctions trop longues (erreur > 50 lignes) :\n  - panel.js::open (77 lignes)",
+            "Fonctions trop longues (erreur > 65 lignes) :\n  - panel.js::open (77 lignes)",
             rendered,
         )
-        self.assertIn("Fichiers trop longs (erreur > 250 lignes — vérifie ta méthode", rendered)
-        self.assertIn("  - big.js (277 lignes)", rendered)
+        self.assertIn("Fichiers trop longs (erreur > 300 lignes — vérifie ta méthode", rendered)
+        self.assertIn("  - big.js (310 lignes)", rendered)
 
     def test_stage_lines_rendered_in_summary_report_and_stdout(self) -> None:
         """Inclut le statut par dossier dans stdout, report et summary.log."""

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from tests_runner.code_formatter import format_python_dirs
 from tests_runner.code_rules import check_directory_rules
-from tests_runner.js_line_wrapper import validate_js_batch
+from tests_runner.js_line_wrapper import split_string_chunks, validate_js_batch
 from tests_runner.line_wrapper import (
     wrap_directory_long_lines,
     wrap_js_long_lines,
@@ -48,6 +48,42 @@ class TestLineWrapper(unittest.TestCase):
         res: str = str(fn("Alice"))
         self.assertIn("application de traitement securise", res)
         self.assertIn("Alice", res)
+    def test_preserves_implicit_concat_and_parenthesized_strings(self) -> None:
+        """Ne rajoute pas de parenthèses sur une concaténation implicite existante."""
+        src: str = (
+            "# SPDX-License-Identifier: GPL-3.0-or-later\n"
+            '"""Docstring courte."""\n'
+            "TEXT = (\n"
+            '    "a"\n'
+            '    "longue chaine de caracteres depassant quatre-vingt-huit colonnes dans une concatenation implicite"\n'
+            ")\n"
+            "BARE = (\n"
+            '    "Premiere partie courte "\n'
+            '    "seconde partie tres longue qui doit etre decoupee sans parenthese intermediaire autour"\n'
+            ")\n"
+        )
+        wrapped: str = wrap_python_long_lines(src, limit=88)
+        ast.parse(wrapped)
+        for line in wrapped.splitlines():
+            self.assertLessEqual(len(line), 88, msg=f"Ligne > 88 : {line}")
+        ns: dict[str, object] = {}
+        exec(compile(wrapped, "<concat>", "exec"), ns)
+        self.assertTrue(str(ns["TEXT"]).startswith("alongue chaine"))
+        self.assertIn("seconde partie tres longue", str(ns["BARE"]))
+
+    def test_preserves_escape_sequences_and_js_multi_strings(self) -> None:
+        """Protège \\uXXXX, précédence + et découpe plusieurs chaînes JS sur une ligne."""
+        sample = "Prefixe texte \\u00e9\\u00e8\\u00ea suite longue"
+        chunks = split_string_chunks(sample, max_inner=18)
+        self.assertTrue(all("\\u00" not in c or "\\u00e" in c for c in chunks))
+        js_line = (
+            'const pair = ["premiere chaine suffisamment longue pour etre coupee", '
+            '"seconde chaine egalement tres longue sur la meme ligne"];\n'
+        )
+        with patch("tests_runner.line_wrapper.find_node_binary", return_value=None):
+            wrapped_js = wrap_js_long_lines(js_line, limit=65, ext=".js")
+        for line in wrapped_js.splitlines():
+            self.assertLessEqual(len(line), 65, msg=f"Ligne JS > 65 : {line}")
 
     def test_preserves_fstring_with_braces_inside_slice_and_urls(self) -> None:
         """Ne casse pas une f-string avec expression longue ni une URL."""
@@ -57,12 +93,13 @@ class TestLineWrapper(unittest.TestCase):
             '"""Docstring courte."""\n'
             f'URL = "{url_val}"\n'
             'MSG = f"Valeur complexe : {very_long_expression_call(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)}"\n'
+            'NEST = f"Dict avec accolades internes {data[\'a{b}\']} et suite suffisamment longue pour etre coupee proprement"\n'
         )
         wrapped: str = wrap_python_long_lines(src, limit=88)
         ast.parse(wrapped)
         self.assertIn(url_val, wrapped)
         self.assertIn("{very_long_expression_call", wrapped)
-
+        self.assertIn("{data['a{b}']}", wrapped)
     def test_wraps_js_and_ts_comments_strings_and_template_literals(self) -> None:
         """Découpe commentaires '//', chaînes et template literals JS/TS > 88 col."""
         bt: str = chr(96)
@@ -99,7 +136,6 @@ class TestLineWrapper(unittest.TestCase):
             node_bin=node_bin,
         )
         self.assertEqual(invalid, ["bad.js"])
-
     def test_batch_js_validation_skips_only_invalid_candidates(self) -> None:
         """Valide plusieurs fichiers JS en une passe et écarte les invalides."""
         with tempfile.TemporaryDirectory() as tmp:

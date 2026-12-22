@@ -7,7 +7,6 @@ import io
 import os
 from pathlib import Path
 import re
-import textwrap
 import tokenize
 from typing import Dict, Iterable, List, Optional, Tuple
 
@@ -18,69 +17,67 @@ from tests_runner.js_line_wrapper import (
     wrap_js_long_lines,
 )
 from tests_runner.project_files import iter_project_files
+from tests_runner.py_line_tokens import (
+    collect_fstring_spans,
+    compute_token_contexts,
+    split_code_and_comment,
+    split_fstring_chunks,
+    wrap_py_docstring,
+)
 from tests_runner.suite_helpers import find_node_binary
 
 MAX_LINE_LEN: int = 88
-_FSTRING_START = getattr(tokenize, "FSTRING_START", -1)
-_FSTRING_END = getattr(tokenize, "FSTRING_END", -1)
 _PY_STR_RE = re.compile(
     r'^(?P<pfx>[fFrRuUbB]{0,2})(?P<q>"""|\'\'\'|"|\')(?P<body>.*)(?P=q)$',
     re.DOTALL,
 )
 
 
-def _wrap_py_docstring(
-    indent: str, q: str, body: str, limit: int
-) -> Optional[List[str]]:
-    """Enveloppe une docstring Python multi-lignes sur <= limit colonnes."""
-    avail: int = max(limit - len(indent), 30)
-    out: List[str] = [f"{indent}{q}"]
-    for raw_ln in body.splitlines():
-        clean: str = raw_ln.strip()
-        if not clean:
-            out.append("")
-        elif (
-            len(indent) + len(clean) <= limit
-            or "http://" in clean
-            or "https://" in clean
-        ):
-            out.append(f"{indent}{clean}")
-        else:
-            wrapped = textwrap.wrap(
-                clean, width=avail, break_long_words=False, break_on_hyphens=False
+def _render_string_segments(
+    line: str,
+    start_col: int,
+    end_col: int,
+    indent: str,
+    inner_indent: str,
+    pfx: str,
+    q: str,
+    chunks: List[str],
+    is_fstr: bool,
+    needs_parens: bool,
+    limit: int,
+) -> List[str]:
+    """Assemble les morceaux de chaîne avec ou sans parenthèses."""
+    code_tail, end_comment = split_code_and_comment(line[end_col:])
+    if not needs_parens:
+        rebuilt: List[str] = []
+        for idx, part in enumerate(chunks):
+            part_pfx: str = pfx if (not is_fstr or "{" in part) else ""
+            head: str = line[:start_col] if idx == 0 else inner_indent
+            tail: str = (
+                f"{code_tail}{end_comment}"
+                if idx + 1 == len(chunks)
+                else (end_comment if idx == 0 else "")
             )
-            out.extend(f"{indent}{w}" for w in wrapped)
-    out.append(f"{indent}{q}")
-    return out
-
-
-def _split_fstring_chunks(body: str, max_inner: int) -> List[str]:
-    """Découpe le corps d'une f-string aux espaces situés hors accolades."""
-    safe_spaces: List[int] = []
-    depth: int = 0
-    for idx, ch in enumerate(body):
-        if ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth = max(0, depth - 1)
-        elif ch == " " and depth == 0 and idx > 0:
-            safe_spaces.append(idx)
-    chunks: List[str] = []
-    start: int = 0
-    while len(body) - start > max_inner:
-        cands = [p for p in safe_spaces if start < p <= start + max_inner]
-        if not cands:
-            return []
-        cut: int = cands[-1]
-        chunks.append(body[start:cut])
-        start = cut
-    if start < len(body):
-        chunks.append(body[start:])
-    return chunks if len(chunks) > 1 else []
+            rebuilt.append(f"{head}{part_pfx}{q}{part}{q}{tail}")
+        return rebuilt
+    rebuilt = [f"{line[:start_col]}({end_comment}"]
+    for part in chunks:
+        part_pfx = pfx if (not is_fstr or "{" in part) else ""
+        rebuilt.append(f"{inner_indent}{part_pfx}{q}{part}{q}")
+    closing: str = f"{indent}){code_tail}"
+    if "# fmt: skip" not in closing and len(closing) + 13 <= limit:
+        closing = f"{closing}  # fmt: skip"
+    rebuilt.append(closing)
+    return rebuilt
 
 
 def _format_py_string_token(
-    tok_str: str, line: str, start_col: int, end_col: int, limit: int
+    tok_str: str,
+    line: str,
+    start_col: int,
+    end_col: int,
+    limit: int,
+    needs_parens: bool = True,
 ) -> Optional[List[str]]:
     """Découpe un jeton STRING/f-string en concaténation implicite."""
     match = _PY_STR_RE.match(tok_str)
@@ -91,51 +88,32 @@ def _format_py_string_token(
     body: str = match.group("body")
     indent: str = line[: len(line) - len(line.lstrip(" \t"))]
     if q in ('"""', "'''") and line[:start_col].strip() == "":
-        return _wrap_py_docstring(indent, q, body, limit)
-    if len(q) != 1 or "\n" in body:
+        return wrap_py_docstring(indent, q, body, limit)
+    if len(q) != 1 or "\n" in body or "r" in pfx.lower():
         return None
     is_fstr: bool = "f" in pfx.lower()
-    inner_indent: str = indent + "    "
+    inner_indent: str = indent + ("    " if needs_parens else "")
     max_inner: int = max(limit - len(inner_indent) - len(pfx) - 2, 20)
     chunks: List[str] = (
-        _split_fstring_chunks(body, max_inner)
+        split_fstring_chunks(body, max_inner)
         if is_fstr
         else split_string_chunks(body, max_inner)
     )
     if not chunks:
         return None
-    rebuilt: List[str] = [f"{line[:start_col]}("]
-    for part in chunks:
-        part_pfx: str = pfx if (not is_fstr or "{" in part) else ""
-        rebuilt.append(f"{inner_indent}{part_pfx}{q}{part}{q}")
-    closing: str = f"{indent}){line[end_col:]}"
-    if "# fmt: skip" not in closing and len(closing) + 13 <= limit:
-        closing = f"{closing}  # fmt: skip"
-    rebuilt.append(closing)
-    return rebuilt
-
-
-def _collect_fstring_spans(
-    tokens: List[tokenize.TokenInfo], lines: List[str]
-) -> List[Tuple[int, int, int, str]]:
-    """Repère les f-strings Python 3.12+ tenant sur une seule ligne."""
-    found: List[Tuple[int, int, int, str]] = []
-    depth: int = 0
-    start_tok: Optional[tokenize.TokenInfo] = None
-    for tok in tokens:
-        if tok.type == _FSTRING_START:
-            if depth == 0:
-                start_tok = tok
-            depth += 1
-        elif tok.type == _FSTRING_END and depth > 0:
-            depth -= 1
-            if depth == 0 and start_tok is not None:
-                ln_no: int = start_tok.start[0]
-                if ln_no == tok.end[0] and 1 <= ln_no <= len(lines):
-                    lit: str = lines[ln_no - 1][start_tok.start[1] : tok.end[1]]
-                    found.append((ln_no, start_tok.start[1], tok.end[1], lit))
-                start_tok = None
-    return found
+    return _render_string_segments(
+        line,
+        start_col,
+        end_col,
+        indent,
+        inner_indent,
+        pfx,
+        q,
+        chunks,
+        is_fstr,
+        needs_parens,
+        limit,
+    )
 
 
 def _collect_py_line_edits(source: str, limit: int) -> Dict[int, List[str]]:
@@ -146,9 +124,13 @@ def _collect_py_line_edits(source: str, limit: int) -> Dict[int, List[str]]:
         tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
     except (tokenize.TokenError, IndentationError):
         return edits
-    for ln_no, s_col, e_col, lit in _collect_fstring_spans(tokens, lines):
+    needs_map: Dict[Tuple[int, int], bool] = compute_token_contexts(tokens)
+    for ln_no, s_col, e_col, lit in collect_fstring_spans(tokens, lines):
         if len(lines[ln_no - 1]) > limit and ln_no not in edits:
-            repl = _format_py_string_token(lit, lines[ln_no - 1], s_col, e_col, limit)
+            need_p: bool = needs_map.get((ln_no, s_col), True)
+            repl = _format_py_string_token(
+                lit, lines[ln_no - 1], s_col, e_col, limit, needs_parens=need_p
+            )
             if repl:
                 edits[ln_no] = repl
     for tok in tokens:
@@ -168,8 +150,14 @@ def _collect_py_line_edits(source: str, limit: int) -> Dict[int, List[str]]:
             if len(wrapped) > 1:
                 edits[ln_no] = wrapped
         elif tok.type == tokenize.STRING:
+            need_p = needs_map.get(tok.start, True)
             repl = _format_py_string_token(
-                tok.string, raw_ln, tok.start[1], tok.end[1], limit
+                tok.string,
+                raw_ln,
+                tok.start[1],
+                tok.end[1],
+                limit,
+                needs_parens=need_p,
             )
             if repl:
                 edits[ln_no] = repl

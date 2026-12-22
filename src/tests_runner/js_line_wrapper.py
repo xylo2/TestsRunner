@@ -12,6 +12,11 @@ from tests_runner.suite_helpers import find_node_binary
 
 _JS_STR_RE = re.compile(r'^(?P<q>["\'])(?P<body>(?:\\.|[^\\])*)(?P=q)$')
 _BACKTICK: str = chr(96)
+_ESC_SEQ_RE = re.compile(
+    r"\\(?:x[0-9a-fA-F]{0,2}|u[0-9a-fA-F]{0,4}|"
+    r"U[0-9a-fA-F]{0,8}|N\{[^}]*\}?|[0-7]{1,3}|.)"
+)
+_SAFE_JS_LHS_RE = re.compile(r"(?:^|[=(\[,:?]|\breturn)\s*$")
 _BATCH_CHECK_SCRIPT: str = (
     "const fs = require('fs');\n"
     "const os = require('os');\n"
@@ -39,10 +44,22 @@ _BATCH_CHECK_SCRIPT: str = (
 )
 
 
+def _snap_outside_escape(body: str, cut: int) -> int:
+    """Recule cut s'il tombe au milieu d'une séquence d'échappement."""
+    for match in _ESC_SEQ_RE.finditer(body):
+        if match.start() < cut < match.end():
+            return match.start()
+        if match.start() >= cut:
+            break
+    while cut > 0 and body[cut - 1] == "\\":
+        cut -= 1
+    return cut
+
+
 def split_string_chunks(
     body: str, max_inner: int, first_max: Optional[int] = None
 ) -> List[str]:
-    """Découpe une chaîne aux espaces avec budget spécifique sur le 1er morceau."""
+    """Découpe une chaîne aux espaces sans briser les séquences échappées."""
     chunks: List[str] = []
     rem: str = body
     cur_max: int = max(first_max if first_max is not None else max_inner, 12)
@@ -50,8 +67,7 @@ def split_string_chunks(
         cut: int = rem.rfind(" ", 1, cur_max + 1)
         if cut <= 0:
             cut = cur_max
-        while cut > 0 and rem[cut - 1] == "\\":
-            cut -= 1
+        cut = _snap_outside_escape(rem, cut)
         if cut <= 0:
             return []
         chunks.append(rem[:cut])
@@ -82,9 +98,9 @@ def wrap_comment_line(line: str, limit: int, prefix_tok: str) -> List[str]:
 
 
 def _render_template_match(source: str, match: re.Match[str], limit: int) -> str:
-    """Convertit un template literal JS/TS sans ${...} en concaténation '+'."""
+    """Convertit un template literal JS/TS sans ${...} ni '\\' en '+'."""
     body: str = match.group(1)
-    if "${" in body or "http://" in body or "https://" in body:
+    if "${" in body or "\\" in body or "http://" in body or "https://" in body:
         return match.group(0)
     raw_lines: List[str] = body.split("\n")
     if all(len(ln) <= limit for ln in raw_lines):
@@ -97,47 +113,72 @@ def _render_template_match(source: str, match: re.Match[str], limit: int) -> str
     first_budget: int = max(limit - len(lead) - 8, 16)
     pieces: List[str] = []
     for idx, part in enumerate(raw_lines):
-        esc: str = part.replace("\\", "\\\\").replace('"', '\\"')
+        esc: str = part.replace('"', '\\"')
         if idx + 1 < len(raw_lines):
             esc += "\\n"
         f_lim: Optional[int] = first_budget if idx == 0 else None
         chunks: List[str] = split_string_chunks(esc, max_inner, f_lim) or [esc]
         pieces.extend(chunks)
-    rendered: List[str] = [f'"{pieces[0]}" +']
+    wrap_p: bool = not bool(_SAFE_JS_LHS_RE.search(lead))
+    open_p: str = "(" if wrap_p else ""
+    rendered: List[str] = [f'{open_p}"{pieces[0]}" +']
     for idx in range(1, len(pieces)):
-        suffix: str = " +" if idx + 1 < len(pieces) else ""
+        is_last: bool = idx + 1 == len(pieces)
+        suffix: str = (")" if wrap_p else "") if is_last else " +"
         rendered.append(f'{inner_indent}"{pieces[idx]}"{suffix}')
     return "\n".join(rendered)
 
 
-def _wrap_js_string_line(line: str, limit: int) -> List[str]:
-    """Découpe une ligne JS/TS contenant une chaîne > limit via '+'."""
+def _split_one_js_string(line: str, limit: int) -> List[str]:
+    """Découpe la première chaîne longue trouvée sur line via '+'."""
     if "http://" in line or "https://" in line:
         return [line]
-    indent_len: int = len(line) - len(line.lstrip(" \t"))
-    indent: str = line[:indent_len]
-    str_match = re.search(r'(["\'])(?:\\.|(?!\1)[^\\])*\1', line)
-    if not str_match:
-        return [line]
-    lit_match = _JS_STR_RE.match(str_match.group(0))
-    if not lit_match:
-        return [line]
-    q: str = lit_match.group("q")
-    before: str = line[: str_match.start()]
-    after: str = line[str_match.end() :]
+    indent: str = line[: len(line) - len(line.lstrip(" \t"))]
     inner_indent: str = indent + "  "
-    max_inner: int = max(limit - len(inner_indent) - 4, 20)
-    first_max: int = max(limit - len(before) - 4, 16)
-    chunks: List[str] = split_string_chunks(
-        lit_match.group("body"), max_inner, first_max=first_max
-    )
-    if not chunks:
-        return [line]
-    out: List[str] = [f"{before}{q}{chunks[0]}{q} +"]
-    for idx in range(1, len(chunks)):
-        suffix: str = " +" if idx + 1 < len(chunks) else after
-        out.append(f"{inner_indent}{q}{chunks[idx]}{q}{suffix}")
-    return out
+    max_inner: int = max(limit - len(inner_indent) - 5, 20)
+    for str_match in re.finditer(r'(["\'])(?:\\.|(?!\1)[^\\])*\1', line):
+        lit_match = _JS_STR_RE.match(str_match.group(0))
+        if not lit_match:
+            continue
+        before: str = line[: str_match.start()]
+        wrap_p: bool = not bool(_SAFE_JS_LHS_RE.search(before))
+        first_max: int = max(limit - len(before) - (5 if wrap_p else 4), 16)
+        chunks: List[str] = split_string_chunks(
+            lit_match.group("body"), max_inner, first_max=first_max
+        )
+        if not chunks:
+            continue
+        q: str = lit_match.group("q")
+        after: str = line[str_match.end() :]
+        open_p: str = "(" if wrap_p else ""
+        out: List[str] = [f"{before}{open_p}{q}{chunks[0]}{q} +"]
+        for idx in range(1, len(chunks)):
+            is_last: bool = idx + 1 == len(chunks)
+            close_tok: str = f"){after}" if (is_last and wrap_p) else after
+            suffix: str = close_tok if is_last else " +"
+            out.append(f"{inner_indent}{q}{chunks[idx]}{q}{suffix}")
+        return out
+    return [line]
+
+
+def _wrap_js_string_line(line: str, limit: int) -> List[str]:
+    """Découpe itérativement toutes les chaînes > limit d'une ligne JS/TS."""
+    current: List[str] = [line]
+    for _ in range(8):
+        next_lines: List[str] = []
+        changed: bool = False
+        for item in current:
+            if len(item) <= limit:
+                next_lines.append(item)
+                continue
+            pieces: List[str] = _split_one_js_string(item, limit)
+            if len(pieces) > 1:
+                changed = True
+            next_lines.extend(pieces)
+        current = next_lines
+        if not changed:
+            break
+    return current
 
 
 def _validate_js_syntax(candidate: str, ext: str, node_bin: Optional[str]) -> bool:

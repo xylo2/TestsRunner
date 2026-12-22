@@ -162,7 +162,7 @@ class ClipboardTestRunner:
             and total_tests == 0
         ):
             audit_errors.append("Aucun test exécuté (0 test découvert)")
-        append_audit_blocks(audit_errors, audit_warnings, blocks)
+        append_audit_blocks(audit_errors, audit_warnings, blocks, config=self.config)
         return emit_runner_report(
             total_tests,
             total_failed,

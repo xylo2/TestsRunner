@@ -5,7 +5,7 @@
 import os
 from pathlib import Path
 import re
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 _ISSUE_RE = re.compile(
     r"^(?P<head>[^:(]+?)(?:::(?P<sym>[^\s(]+))?\s*"
@@ -62,15 +62,25 @@ def _render_size_sections(
     file_items: List[str],
     indent: str = "  - ",
     is_warning: bool = False,
+    config: Optional[Dict[str, Any]] = None,
 ) -> List[str]:
-    """Formate les sous-blocs de taille en distinguant erreurs et warnings."""
+    """Formate les sous-blocs de taille selon les seuils configurés."""
+    cfg: Dict[str, Any] = config or {}
+    warn_fn: int = int(cfg.get("warn_function_lines", 35))
+    max_fn: int = int(cfg.get("max_function_lines", 50))
+    warn_fl: int = int(cfg.get("warn_file_lines", 210))
+    max_fl: int = int(cfg.get("max_file_lines", 250))
     parts: List[str] = []
     if is_warning:
-        fn_hdr = "Fonctions à surveiller (warning > 35 lignes, max 50) :"
-        file_hdr = "Fichiers à surveiller (warning >= 210 lignes, max 250) :"
+        fn_hdr = f"Fonctions à surveiller (warning > {warn_fn} lignes, max {max_fn}) :"
+        file_hdr = (
+            f"Fichiers à surveiller (warning >= {warn_fl} lignes, max {max_fl}) :"
+        )
     else:
-        fn_hdr = "Fonctions trop longues (erreur > 50 lignes) :"
-        file_hdr = f"Fichiers trop longs (erreur > 250 lignes — {_FILE_COUNT_HINT}) :"
+        fn_hdr = f"Fonctions trop longues (erreur > {max_fn} lignes) :"
+        file_hdr = (
+            f"Fichiers trop longs (erreur > {max_fl} lignes — {_FILE_COUNT_HINT}) :"
+        )
     if func_items:
         lines_fn = [f"{indent}{item}" for item in func_items]
         parts.append(fn_hdr + "\n" + "\n".join(lines_fn))
@@ -109,11 +119,15 @@ def group_quality_lines(items: List[str]) -> List[str]:
     return lines
 
 
-def _format_size_warning_block(audit_warnings: List[str]) -> str:
+def _format_size_warning_block(
+    audit_warnings: List[str], config: Optional[Dict[str, Any]] = None
+) -> str:
     """Sépare les avertissements de taille en fonctions et fichiers."""
     func_items, file_items, other_items = _split_size_items(audit_warnings)
     sections: List[str] = [_SIZE_WARN_PREFIX]
-    sections.extend(_render_size_sections(func_items, file_items, is_warning=True))
+    sections.extend(
+        _render_size_sections(func_items, file_items, is_warning=True, config=config)
+    )
     for item in other_items:
         sections.append(f"  - {item}")
     return "\n\n".join(sections)
@@ -138,6 +152,7 @@ def append_audit_blocks(
     audit_errors: List[str],
     audit_warnings: List[str],
     blocks: List[str],
+    config: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Ajoute les sections qualité et taille regroupées aux blocs."""
     if audit_errors:
@@ -146,10 +161,10 @@ def append_audit_blocks(
         if other_errs:
             grouped = [f"  - {it}" for it in group_quality_lines(other_errs)]
             parts.append("\n".join(grouped))
-        parts.extend(_render_size_sections(fn_errs, file_errs))
+        parts.extend(_render_size_sections(fn_errs, file_errs, config=config))
         blocks.append("=== ERREURS QUALITÉ CODE ===\n" + "\n\n".join(parts))
     if audit_warnings:
-        blocks.append(_format_size_warning_block(audit_warnings))
+        blocks.append(_format_size_warning_block(audit_warnings, config=config))
 
 
 def resolve_caller_log_path(raw_path: Optional[str]) -> Optional[str]:
