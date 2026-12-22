@@ -15,10 +15,14 @@ from tests_runner.project_files import find_venv_binary
 def find_python_formatter(
     search_root: Optional[Path] = None,
 ) -> Optional[Tuple[str, str]]:
-    """Recherche ruff ou black dans le .venv ou le PATH système."""
-    return find_venv_binary(
-        ("ruff", "black"), search_root=search_root, which_fn=shutil.which
-    )
+    """Recherche ruff ou black dans le .venv puis le PATH système."""
+    if search_root is not None:
+        in_venv = find_venv_binary(
+            ("ruff", "black"), search_root=search_root, which_fn=lambda _: None
+        )
+        if in_venv is not None:
+            return in_venv
+    return find_venv_binary(("ruff", "black"), search_root=None, which_fn=shutil.which)
 
 
 def _run_external_formatter(
