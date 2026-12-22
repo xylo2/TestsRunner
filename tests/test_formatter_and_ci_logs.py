@@ -60,7 +60,6 @@ class TestFormatterAndCiLogs(unittest.TestCase):
             encoding="utf-8",
         )
         return src_dir
-
     def test_format_python_dirs_and_no_format_flag(self) -> None:
         """Exécute ruff format par défaut et l'ignore avec --no-format."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -93,6 +92,7 @@ class TestFormatterAndCiLogs(unittest.TestCase):
         """Utilise black si ruff est absent et respecte auto_format = false."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            fake_py = self._install_fake_tool(root, "python")
             self._install_fake_tool(root, "black")
             src_dir = self._seed_minimal_project(root)
             (root / "pyproject.toml").write_text(
@@ -108,6 +108,7 @@ class TestFormatterAndCiLogs(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
             with (
+                patch("tests_runner.project_files.sys.executable", str(fake_py)),
                 patch("tests_runner.code_formatter.shutil.which", return_value=None),
                 patch(
                     "tests_runner.code_formatter.subprocess.run",
@@ -121,7 +122,6 @@ class TestFormatterAndCiLogs(unittest.TestCase):
                 rc = ClipboardTestRunner(str(root), use_clipboard=False).run()
                 self.assertEqual(rc, 0)
                 self.assertEqual(calls, [])
-
     def test_resolve_github_repo_from_ssh_and_https_remotes(self) -> None:
         """Déduit owner/repo depuis origin SSH ou HTTPS et gère l'absence."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -178,7 +178,6 @@ class TestFormatterAndCiLogs(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("CI KO : CI (run #999, branche main)", report)
             self.assertIn("AssertionError: 401 != 200", report)
-
     def test_run_cli_ci_logs_mode(self) -> None:
         """Vérifie le point d'entrée CLI --ci-logs --no-clipboard."""
         buf = io.StringIO()
