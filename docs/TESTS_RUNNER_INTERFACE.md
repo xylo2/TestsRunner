@@ -14,7 +14,7 @@ Fonctions et classes publiques principales du module `tests_runner` :
   point d'entrée principal avec bascule automatique vers `.venv`/`venv` (local ou parent).
 * `ClipboardTestRunner`, `CoverageReporter`, `CoverageRow` :
   orchestration, exécution parallèle isolée (`core` et `gui`), fusion `coverage.py`
-  (`config_file=False`) et calcul de couverture.
+  (`config_file=False`) et calcul systématique de couverture (seuil par défaut : `85.0 %`).
 * `run_unittest_suite(tests_dir, top_level_dir, label, test_filter=None, cov_data_file=None, cov_sources=None, failed_collector=None)` :
   exécute la suite Python en streaming coloré `[idx/total]` avec pictos `✔`/`✖`/`⚠`.
 * `run_node_tests(tests_dir, label="node", test_filter=None, v8_cov_dir="", runner_fn=None, failed_collector=None)` :
@@ -73,15 +73,16 @@ Le lanceur expose les options en ligne de commande suivantes :
 * `--e2e` / `--e2e-strict` : lance les hooks E2E par suite déclarés dans
   `[tool.tests-runner.e2e_hooks]` dès que la suite concernée est OK (ou
   `run_e2e_chromium.py` global en l'absence de hooks).
-* `--console-log-file <path>` : résout `<path>` depuis le dossier appelant, duplique
+* `--console-log [path]` / `--console-log-file [path]` : résout `<path>` depuis le
+  dossier appelant (ou génère `<projet>_tests.log` si `<path>` est omis), duplique
   `stdout` sans codes ANSI (flush immédiat) et génère `<stem>.summary.log` (stacktraces
-  KO intégrales et erreurs qualité regroupées en cas d'échec, dont les erreurs de taille
-  séparées en `Fonctions trop longues :` et `Fichiers trop longs (...) :` ; section
-  `=== AVERTISSEMENTS TAILLE ===` masquée en cas d'échec et affichée uniquement en succès).
-* `--min-coverage <float>` : fixe le taux minimal de couverture exigé (ex. `85`).
-* `--no-clipboard`, `--report-file <path>`, `--coverage-file <path>`,
-  `--coverage-pct-file <path>`, `--failed-tests <ids>` : options d'intégration
-  presse-papier, rapports détaillés, export du pourcentage brut (`XX.X%`) et relance ciblée.
+  KO intégrales, état `couverture de code` et erreurs qualité regroupées en cas d'échec).
+* `--min-coverage <float>` : fixe le taux minimal de couverture exigé (défaut : `85.0`).
+* `--no-clipboard`, `--report-file [path]`, `--coverage-file [path]`,
+  `--coverage-pct-file [path]`, `--failed-tests <ids>` : options d'intégration
+  presse-papier, rapports détaillés (`<projet>_report.txt` si omis), couverture détaillée
+  (`<projet>_coverage.txt` si omis), pourcentage brut (`<projet>_coverage_pct.txt` si omis)
+  et relance ciblée.
 
 Les paramètres de configuration personnalisables se définissent dans la section
 `[tool.tests-runner]` du fichier `pyproject.toml` (`source_dirs`, `suites`, `e2e_hooks`,

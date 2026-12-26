@@ -49,6 +49,23 @@ class StageTracker:
         else:
             self.add(label, "ok")
 
+    def record_coverage(
+        self, rate: float, min_coverage: Optional[float], skipped: bool = False
+    ) -> None:
+        """Enregistre le bilan de couverture de code dans le résumé."""
+        if skipped:
+            self.add("couverture de code", "non exécutés")
+            return
+        if min_coverage is not None:
+            ok: bool = rate >= min_coverage
+            st: str = "ok" if ok else "ko"
+            cmp: str = ">=" if ok else "<"
+            self.lines.append(
+                f"couverture de code : {st} ({rate:.1f}% {cmp} {min_coverage:.1f}%)"
+            )
+        else:
+            self.lines.append(f"couverture de code : ok ({rate:.1f}%)")
+
     def mark_audit_only(
         self, suite_labels: List[str], hook_labels: Optional[List[str]] = None
     ) -> None:
@@ -68,6 +85,7 @@ class StageTracker:
             self.add(f"tests e2e ({h_lbl})", "non exécutés")
         if not hook_labels:
             self.add("tests e2e", "non exécutés")
+        self.record_coverage(0.0, None, skipped=True)
 
 
 @dataclass
@@ -183,9 +201,6 @@ def _run_e2e_or_hook(
     hook_cmd: str = "",
 ) -> Tuple[int, int]:
     """Exécute le hook E2E d'une suite ou la suite E2E globale si 0 échec."""
-    # Règle métier stricte : les tests E2E dépendent des services amont
-    # (ex. watch_clipboard). Tout échec préalable (total_failed != 0) doit
-    # impérativement bloquer l'exécution des hooks E2E.
     stage_lbl: str = f"tests e2e ({suite_label})" if suite_label else "tests e2e"
     if not ctx.run_e2e or total_failed != 0:
         ctx.stages.add(stage_lbl, "non exécutés")
@@ -238,8 +253,6 @@ def execute_all_suites(
         total_tests += r_cnt + j_cnt
         total_failed += f_cnt + j_fail
         if label in e2e_hooks:
-            # Transmet total_failed (et non uniquement f_cnt + j_fail) : un échec
-            # dans une suite précédente (ex. watch_clipboard) bloque cet E2E.
             h_cnt, h_fail = _run_e2e_or_hook(
                 ctx, total_failed, blocks, suite_label=label, hook_cmd=e2e_hooks[label]
             )

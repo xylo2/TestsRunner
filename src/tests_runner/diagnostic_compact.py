@@ -167,13 +167,6 @@ def append_audit_blocks(
         blocks.append(_format_size_warning_block(audit_warnings, config=config))
 
 
-def resolve_caller_log_path(raw_path: Optional[str]) -> Optional[str]:
-    """Résout un chemin de log relatif depuis le dossier appelant."""
-    if not raw_path:
-        return None
-    return os.path.abspath(os.path.join(os.getcwd(), raw_path))
-
-
 def _build_report_payload(
     total_tests: int,
     total_failed: int,

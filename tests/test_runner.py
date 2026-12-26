@@ -87,7 +87,6 @@ class TestTestsRunnerPackage(unittest.TestCase):
             ["test_a", "test_b", "test_c"],
         )
         self.assertEqual(parse_failed_tests_arg(""), [])
-
     def test_repair_project_urls_svg_and_cleanup(self) -> None:
         """Vérifie la réparation des URLs, SVG, badges GitHub et purge."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -144,7 +143,6 @@ class TestTestsRunnerPackage(unittest.TestCase):
             rd_txt: str = readme.read_text(encoding="utf-8")
             self.assertIn("/xylo2/DemoRepo/actions/workflows/ci.yml", rd_txt)
             self.assertIn("/xylo2/TestsRunner)", rd_txt)
-
     def test_code_rules_and_sizes(self) -> None:
         """Vérifie la détection SPDX, backticks et tailles JS/Python."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -169,6 +167,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
             self.assertTrue(any("backticks" in r for r in rules))
             self.assertEqual(len(file_errs), 1)
             self.assertTrue(any("bigFunc" in e for e in fn_errs))
+
     def test_config_loader_and_simple_toml(self) -> None:
         """Vérifie le chargement pyproject.toml et le parseur simple."""
         sample_toml = (
@@ -219,6 +218,40 @@ class TestTestsRunnerPackage(unittest.TestCase):
             ).run()
             self.assertEqual(rc_skip, 0)
             self.assertTrue(pct_out.read_text(encoding="utf-8").endswith("%"))
+
+    def test_default_min_coverage_85_enforced_without_coverage_file(self) -> None:
+        """Exige 85.0 % par défaut même sans --coverage-file ni --coverage-pct-file."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_dir = root / "src"
+            tests_dir = root / "tests"
+            src_dir.mkdir(parents=True)
+            tests_dir.mkdir(parents=True)
+            (src_dir / "partial.py").write_text(
+                '# SPDX-License-Identifier: GPL-3.0-or-later\n'
+                '"""Module partiellement couvert."""\n\n'
+                'def covered_fn() -> int:\n    """Branche 1."""\n    return 1\n\n'
+                'def uncov_a() -> int:\n    """Branche 2."""\n    return 2\n\n'
+                'def uncov_b() -> int:\n    """Branche 3."""\n    return 3\n',
+                encoding="utf-8",
+            )
+            (tests_dir / "test_partial.py").write_text(
+                '# SPDX-License-Identifier: GPL-3.0-or-later\n"""Test."""\n'
+                "import unittest\nfrom partial import covered_fn\n\n"
+                'class T(unittest.TestCase):\n    """Suite."""\n'
+                '    def test_one(self) -> None:\n        """Ok."""\n'
+                "        self.assertEqual(covered_fn(), 1)\n",
+                encoding="utf-8",
+            )
+            rep_file = str(root / "report.txt")
+            runner = ClipboardTestRunner(
+                project_root=tmp, use_clipboard=False, report_file=rep_file
+            )
+            self.assertEqual(runner.min_coverage, 85.0)
+            self.assertEqual(runner.run(), 1)
+            self.assertIn(
+                "85.0%", Path(rep_file).read_text(encoding="utf-8")
+            )
 
 
 if __name__ == "__main__":

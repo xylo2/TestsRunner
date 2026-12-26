@@ -3,12 +3,16 @@
 """Orchestrateur du lanceur de tests, audit qualité IA et couverture."""
 
 import os
-import subprocess
 import sys
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from tests_runner.audit_runner import run_project_audits
-from tests_runner.cli_args import parse_cli_args, run_suites_with_coverage
+from tests_runner.cli_args import (
+    parse_cli_args,
+    relaunch_in_venv,
+    resolve_cli_outputs,
+    run_suites_with_coverage,
+)
 from tests_runner.config_loader import (
     load_project_config,
     parse_failed_tests_arg,
@@ -17,7 +21,6 @@ from tests_runner.console_tee import ConsoleLogSession
 from tests_runner.diagnostic_compact import (
     append_audit_blocks,
     emit_runner_report,
-    resolve_caller_log_path,
 )
 from tests_runner.display_formatter import format_failure_summary
 from tests_runner.e2e_hooks import get_suite_e2e_hooks
@@ -35,6 +38,8 @@ from tests_runner.stage_tracker import (
 from tests_runner.suite_delegates import run_node_tests, run_unittest_suite
 from tests_runner.suite_helpers import truncate_diagnostic
 from tests_runner.syntax_checker import check_node_syntax
+
+DEFAULT_MIN_COVERAGE: float = 85.0
 
 
 def _ensure_utf8_console() -> None:
@@ -89,11 +94,11 @@ class ClipboardTestRunner:
         self.config: Dict[str, Any] = load_project_config(self.project_root)
         cfg_min = self.config.get("min_coverage")
         if min_coverage is not None:
-            self.min_coverage: Optional[float] = min_coverage
+            self.min_coverage: float = min_coverage
         elif cfg_min is not None:
             self.min_coverage = float(cfg_min)
         else:
-            self.min_coverage = None
+            self.min_coverage = DEFAULT_MIN_COVERAGE
 
     @property
     def execution_context(self) -> ExecutionContext:
@@ -138,7 +143,7 @@ class ClipboardTestRunner:
         )
 
     def _run_suites_phase(self, audit_errors: List[str]) -> Tuple[int, int, List[str]]:
-        """Exécute les suites selon le mode (audit seul, couverture ou direct)."""
+        """Exécute les suites et vérifie systématiquement le seuil de couverture."""
         if self.audit_only:
             suites = discover_project_suites(self.project_root, self.config)
             hooks = list(get_suite_e2e_hooks(self.config).keys())
@@ -146,18 +151,17 @@ class ClipboardTestRunner:
                 [label for label, _, _ in suites], hook_labels=hooks
             )
             return 0, 0, []
-        if self.coverage_file or self.coverage_pct_file:
-            return run_suites_with_coverage(
-                self.project_root,
-                self.config,
-                self._execute_suites,
-                self.coverage_file,
-                self.coverage_pct_file,
-                self.min_coverage,
-                bool(self.failed_tests),
-                audit_errors,
-            )
-        return self._execute_suites()
+        return run_suites_with_coverage(
+            self.project_root,
+            self.config,
+            self._execute_suites,
+            self.coverage_file,
+            self.coverage_pct_file,
+            self.min_coverage,
+            bool(self.failed_tests),
+            audit_errors,
+            stages=self.stages,
+        )
 
     def _run_inner(self) -> int:
         """Exécute audits, suites et bilan à l'intérieur de la session."""
@@ -195,23 +199,6 @@ class ClipboardTestRunner:
             return self._run_inner()
 
 
-def _strip_console_log_args(argv: List[str]) -> List[str]:
-    """Retire les options --console-log(-file) existantes avant relance."""
-    cleaned: List[str] = []
-    skip_next: bool = False
-    for tok in argv:
-        if skip_next:
-            skip_next = False
-            continue
-        if tok in ("--console-log", "--console-log-file"):
-            skip_next = True
-            continue
-        if tok.startswith(("--console-log=", "--console-log-file=")):
-            continue
-        cleaned.append(tok)
-    return cleaned
-
-
 def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
     """Analyse les arguments CLI et exécute ClipboardTestRunner."""
     _ensure_utf8_console()
@@ -223,22 +210,17 @@ def run_cli(project_root: str, argv: Optional[List[str]] = None) -> int:
         if not args.no_clipboard:
             copy_to_clipboard(summary_ci)
         return rc_ci
-    console_log = resolve_caller_log_path(args.console_log_file)
+    out_paths = resolve_cli_outputs(args, project_root)
     venv_py = resolve_venv_python(os.path.abspath(project_root))
     if venv_py and not os.environ.get("TESTS_RUNNER_VENV_ACTIVE"):
-        env = {**os.environ, "TESTS_RUNNER_VENV_ACTIVE": "1"}
-        forwarded: List[str] = _strip_console_log_args(raw_argv)
-        cmd = [venv_py, os.path.abspath(sys.argv[0]), *forwarded]
-        if console_log:
-            cmd.extend(["--console-log-file", console_log])
-        proc = subprocess.run(cmd, cwd=project_root, env=env, check=False)
-        return proc.returncode
+        return relaunch_in_venv(venv_py, raw_argv, project_root, out_paths)
+    console_log, report_path, cov_path, cov_pct_path = out_paths
     return ClipboardTestRunner(
         project_root=project_root,
         use_clipboard=not args.no_clipboard,
-        report_file=args.report_file,
-        coverage_file=args.coverage_file,
-        coverage_pct_file=args.coverage_pct_file,
+        report_file=report_path,
+        coverage_file=cov_path,
+        coverage_pct_file=cov_pct_path,
         console_log_file=console_log,
         failed_tests=parse_failed_tests_arg(args.failed_tests),
         min_coverage=args.min_coverage,

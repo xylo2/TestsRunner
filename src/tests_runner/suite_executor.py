@@ -203,11 +203,15 @@ class SuiteExecutor:
                 raw_lines.append(line)
                 clean = line.strip()
                 if clean.startswith("✔ ") or clean.startswith("✖ "):
-                    idx += 1
                     is_fail = clean.startswith("✖ ")
                     t_name = clean[2:].split(" (", 1)[0].strip()
+                    if is_fail and t_name == "failing tests:":
+                        continue
+                    idx += 1
                     if is_fail:
-                        self.failed_names.append(f"[{label}] {t_name}")
+                        entry = f"[{label}] {t_name}"
+                        if entry not in self.failed_names:
+                            self.failed_names.append(entry)
                     if progress_cb is not None:
                         progress_cb(t_name)
                     else:

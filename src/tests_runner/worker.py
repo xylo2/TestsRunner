@@ -11,12 +11,6 @@ import unittest
 import uuid
 import warnings
 
-from tests_runner.function_test_adapter import discover_function_tests
-from tests_runner.suite_helpers import (
-    _format_suite_diagnostics,
-    filter_suite_by_ids,
-)
-
 
 def _configure_worker_paths(
     proj_abs: str, eff_top: str, src_list: List[str], target_files: List[str]
@@ -87,10 +81,28 @@ class _StreamResult(unittest.TextTestResult):
         self._emit_ev(test, "fail")
 
 
+def _purge_measured_modules(src_list: List[str]) -> None:
+    """Décharge du cache les modules mesurés déjà importés avant cov.start()."""
+    real_srcs: List[str] = [os.path.normcase(os.path.realpath(s)) for s in src_list]
+    protected: Set[str] = {"__main__", "tests_runner.worker"}
+    for mod_name, mod_obj in list(sys.modules.items()):
+        if mod_name in protected:
+            continue
+        mod_file: str = getattr(mod_obj, "__file__", "") or ""
+        if not mod_file:
+            continue
+        real_f: str = os.path.normcase(os.path.realpath(mod_file))
+        if any(real_f.startswith(s + os.sep) for s in real_srcs):
+            sys.modules.pop(mod_name, None)
+
+
 def _build_worker_suite(
     target_files: List[str], eff_top: str, filter_ids: List[str]
 ) -> unittest.TestSuite:
     """Assemble et filtre les tests unittest et fonctions test_*."""
+    from tests_runner.function_test_adapter import discover_function_tests
+    from tests_runner.suite_helpers import filter_suite_by_ids
+
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
     seen_dirs: Set[str] = set()
@@ -120,10 +132,13 @@ def run_worker_session(argv: List[str]) -> int:
     if cov_base:
         import coverage  # type: ignore[import-not-found]
 
+        _purge_measured_modules(src_list)
         inc: List[str] = [os.path.join(os.path.abspath(s), "*") for s in src_list]
         data_f: str = f"{cov_base}.{os.getpid()}.{uuid.uuid4().hex[:8]}"
         cov = coverage.Coverage(data_file=data_f, include=inc, config_file=False)
         cov.start()
+    from tests_runner.suite_helpers import _format_suite_diagnostics
+
     suite = _build_worker_suite(target_files, eff_top, json.loads(filter_json))
     total: int = suite.countTestCases()
     print(f"__TOTAL__:{total}", flush=True)
