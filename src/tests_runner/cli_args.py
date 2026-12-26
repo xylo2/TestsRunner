@@ -52,8 +52,6 @@ def _strip_forwarded_path_args(argv: List[str]) -> List[str]:
             continue
         cleaned.append(tok)
     return cleaned
-
-
 def resolve_cli_outputs(
     args: Any, project_root: str
 ) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
@@ -75,8 +73,17 @@ def relaunch_in_venv(
     out_paths: Tuple[Optional[str], Optional[str], Optional[str], Optional[str]],
 ) -> int:
     """Relance la commande CLI dans le .venv avec les chemins résolus."""
-    env = {**os.environ, "TESTS_RUNNER_VENV_ACTIVE": "1"}
-    cmd = [venv_py, os.path.abspath(sys.argv[0]), *_strip_forwarded_path_args(raw_argv)]
+    env = {
+        **os.environ,
+        "TESTS_RUNNER_VENV_ACTIVE": "1",
+        "PYTHONUNBUFFERED": "1",
+    }
+    cmd = [
+        venv_py,
+        "-u",
+        os.path.abspath(sys.argv[0]),
+        *_strip_forwarded_path_args(raw_argv),
+    ]
     flags = (
         "--console-log-file",
         "--report-file",
@@ -114,8 +121,6 @@ def parse_cli_args(raw_argv: List[str]) -> argparse.Namespace:
     parser.add_argument("--failed-tests", type=str, default="")
     parser.add_argument("--min-coverage", type=float, default=None)
     return parser.parse_args(raw_argv)
-
-
 def _record_coverage_outcome(
     rate: float,
     coverage_pct_file: Optional[str],
