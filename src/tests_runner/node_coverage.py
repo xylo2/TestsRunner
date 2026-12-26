@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import re
 from typing import Dict, List, Set, Tuple
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
 from tests_runner.coverage_report import format_line_ranges
@@ -60,7 +60,7 @@ def _file_url_to_local_path(raw_url: str) -> str:
     parsed = urlparse(raw_url)
     if parsed.scheme.lower() != "file":
         return ""
-    raw_path: str = url2pathname(parsed.path)
+    raw_path: str = url2pathname(unquote(parsed.path))
     return os.path.normcase(os.path.realpath(raw_path))
 
 

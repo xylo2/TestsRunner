@@ -108,14 +108,14 @@ class TestFormatterAndCiLogs(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
             with (
-                patch("tests_runner.project_files.sys.executable", str(fake_py)),
                 patch("tests_runner.code_formatter.shutil.which", return_value=None),
                 patch(
                     "tests_runner.code_formatter.subprocess.run",
                     side_effect=fake_subproc,
                 ),
             ):
-                used = format_python_dirs([str(src_dir)], str(root))
+                with patch("tests_runner.project_files.sys.executable", str(fake_py)):
+                    used = format_python_dirs([str(src_dir)], str(root))
                 self.assertEqual(used, "black")
                 self.assertNotIn("format", calls[0])
                 calls.clear()
@@ -178,6 +178,7 @@ class TestFormatterAndCiLogs(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("CI KO : CI (run #999, branche main)", report)
             self.assertIn("AssertionError: 401 != 200", report)
+
     def test_run_cli_ci_logs_mode(self) -> None:
         """Vérifie le point d'entrée CLI --ci-logs --no-clipboard."""
         buf = io.StringIO()

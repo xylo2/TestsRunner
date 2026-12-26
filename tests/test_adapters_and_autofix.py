@@ -122,7 +122,9 @@ class TestAdaptersAndAutoFix(unittest.TestCase):
     def test_parse_v8_coverage_and_combined_report(self) -> None:
         """Vérifie le calcul de couverture V8 Node.js et la fusion."""
         with tempfile.TemporaryDirectory() as tmp:
-            js_file = Path(tmp, "app.js")
+            sub_dir = Path(tmp, "dir+1 space")
+            sub_dir.mkdir(parents=True)
+            js_file = sub_dir / "app.js"
             js_src = (
                 "// commentaire\n"
                 "function used() {\n"
@@ -136,10 +138,11 @@ class TestAdaptersAndAutoFix(unittest.TestCase):
             unused_off = js_src.index("function unused")
             v8_dir = Path(tmp, "v8_cov")
             v8_dir.mkdir(parents=True)
+            encoded_url = js_file.as_uri().replace("+", "%2B")
             payload = {
                 "result": [
                     {
-                        "url": js_file.as_uri(),
+                        "url": encoded_url,
                         "functions": [
                             {
                                 "ranges": [
