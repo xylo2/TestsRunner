@@ -42,6 +42,7 @@ class TestSuitesAndCoverage(unittest.TestCase):
 
     def test_filter_suite_by_ids(self) -> None:
         """Vérifie le filtrage récursif par identifiant, suffixe qualifié ou _FailedTest."""
+
         class SampleCase(unittest.TestCase):
             """Cas de test factice."""
 
@@ -51,9 +52,7 @@ class TestSuitesAndCoverage(unittest.TestCase):
             def test_two(self) -> None:
                 """Test deux."""
 
-        suite = unittest.TestSuite(
-            [SampleCase("test_one"), SampleCase("test_two")]
-        )
+        suite = unittest.TestSuite([SampleCase("test_one"), SampleCase("test_two")])
         self.assertEqual(filter_suite_by_ids(suite, []).countTestCases(), 2)
         filtered = filter_suite_by_ids(suite, ["test_two"])
         self.assertEqual(filtered.countTestCases(), 1)
@@ -61,7 +60,10 @@ class TestSuitesAndCoverage(unittest.TestCase):
         self.assertEqual(filter_suite_by_ids(suite, [prefixed_id]).countTestCases(), 1)
         mod_prefix: str = SampleCase("test_one").id().rsplit(".", 2)[0]
         failed_loader_id: str = f"unittest.loader._FailedTest.{mod_prefix}"
-        self.assertEqual(filter_suite_by_ids(suite, [failed_loader_id]).countTestCases(), 2)
+        self.assertEqual(
+            filter_suite_by_ids(suite, [failed_loader_id]).countTestCases(), 2
+        )
+
     def test_live_progress_output_on_stdout(self) -> None:
         """Vérifie l'émission en direct [i/N] sur stdout pendant run_unittest_suite."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -76,9 +78,7 @@ class TestSuitesAndCoverage(unittest.TestCase):
             (tests_dir / "test_demo.py").write_text(test_code, encoding="utf-8")
             captured = io.StringIO()
             with redirect_stdout(captured):
-                total, failed, diag = run_unittest_suite(
-                    str(tests_dir), tmp, "Demo"
-                )
+                total, failed, diag = run_unittest_suite(str(tests_dir), tmp, "Demo")
             out_txt: str = captured.getvalue()
             self.assertEqual((total, failed, diag), (2, 0, ""))
             self.assertIn("Demo/core (1 fichiers)", out_txt)
@@ -87,7 +87,9 @@ class TestSuitesAndCoverage(unittest.TestCase):
         """Vérifie l'exécution JS simulée en succès, en échec et avec filtre."""
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(run_node_tests(tmp, "JS"), (0, 0, ""))
-            Path(tmp, "sample.test.js").write_text('test("mon test js", () => {});\n', encoding="utf-8")
+            Path(tmp, "sample.test.js").write_text(
+                'test("mon test js", () => {});\n', encoding="utf-8"
+            )
             seen_cmds: List[List[str]] = []
 
             def ok_runner(cmd, **kwargs):
@@ -105,14 +107,19 @@ class TestSuitesAndCoverage(unittest.TestCase):
             ):
                 res_ok = run_node_tests(tmp, "JS", runner_fn=ok_runner)
                 self.assertEqual(res_ok, (1, 0, ""))
-                res_skip = run_node_tests(tmp, "JS", runner_fn=ok_runner, test_filter=["autre_test"])
+                res_skip = run_node_tests(
+                    tmp, "JS", runner_fn=ok_runner, test_filter=["autre_test"]
+                )
                 self.assertEqual(res_skip, (0, 0, ""))
-                res_filt = run_node_tests(tmp, "JS", runner_fn=ok_runner, test_filter=["mon test js"])
+                res_filt = run_node_tests(
+                    tmp, "JS", runner_fn=ok_runner, test_filter=["mon test js"]
+                )
                 self.assertEqual(res_filt, (1, 0, ""))
                 self.assertIn("--test-name-pattern", seen_cmds[-1])
                 cnt, fail, diag = run_node_tests(tmp, "JS", runner_fn=ko_runner)
                 self.assertEqual((cnt, fail), (1, 1))
                 self.assertIn("ÉCHECS JS", diag)
+
     def test_parallel_core_and_gui_batches_combine_coverage(self) -> None:
         """Vérifie la fusion de couverture entre workers parallèles core et gui."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -121,29 +128,29 @@ class TestSuitesAndCoverage(unittest.TestCase):
             src_dir.mkdir(parents=True)
             tests_dir.mkdir(parents=True)
             (src_dir / "dual.py").write_text(
-                '# SPDX-License-Identifier: GPL-3.0-or-later\n'
+                "# SPDX-License-Identifier: GPL-3.0-or-later\n"
                 '"""Module dual core/gui."""\n\n'
-                'def part_core() -> int:\n'
+                "def part_core() -> int:\n"
                 '    """Branche core."""\n'
-                '    return 1\n\n'
-                'def part_gui() -> int:\n'
+                "    return 1\n\n"
+                "def part_gui() -> int:\n"
                 '    """Branche gui."""\n'
-                '    return 2\n',
+                "    return 2\n",
                 encoding="utf-8",
             )
             (tests_dir / "test_c.py").write_text(
-                'import unittest\nfrom dual import part_core\n'
-                'class TC(unittest.TestCase):\n'
-                '    def test_c(self): self.assertEqual(part_core(), 1)\n',
+                "import unittest\nfrom dual import part_core\n"
+                "class TC(unittest.TestCase):\n"
+                "    def test_c(self): self.assertEqual(part_core(), 1)\n",
                 encoding="utf-8",
             )
             (tests_dir / "test_g.py").write_text(
-                'import sys, types, unittest\n'
+                "import sys, types, unittest\n"
                 'sys.modules.setdefault("tkinter", types.ModuleType("tkinter"))\n'
-                'import tkinter  # noqa: F401\n'
-                'from dual import part_gui\n'
-                'class TG(unittest.TestCase):\n'
-                '    def test_g(self): self.assertEqual(part_gui(), 2)\n',
+                "import tkinter  # noqa: F401\n"
+                "from dual import part_gui\n"
+                "class TG(unittest.TestCase):\n"
+                "    def test_g(self): self.assertEqual(part_gui(), 2)\n",
                 encoding="utf-8",
             )
             cov_path: str = os.path.join(tmp, "cov.txt")
@@ -155,36 +162,37 @@ class TestSuitesAndCoverage(unittest.TestCase):
             )
             self.assertEqual(runner.run(), 0)
             self.assertIn("100.0%", Path(cov_path).read_text(encoding="utf-8"))
+
     def test_unittest_warnings_and_failure_clipboard(self) -> None:
         """Vérifie warnings, multi-suites et copie presse-papier."""
         with tempfile.TemporaryDirectory() as tmp:
             toml_txt = (
-                '[tool.tests-runner]\n'
+                "[tool.tests-runner]\n"
                 'suites = ["pkg_a"]\n'
-                'fail_on_warnings = true\n'
-                'min_coverage = 99.0\n'
+                "fail_on_warnings = true\n"
+                "min_coverage = 99.0\n"
             )
             Path(tmp, "pyproject.toml").write_text(toml_txt, encoding="utf-8")
             src_pkg = Path(tmp, "pkg_a")
             tests_pkg = src_pkg / "tests"
             tests_pkg.mkdir(parents=True)
             mod_code = (
-                '# SPDX-License-Identifier: GPL-3.0-or-later\n'
+                "# SPDX-License-Identifier: GPL-3.0-or-later\n"
                 '"""Module avec branche non couverte."""\n\n'
-                'def branch(flag: bool) -> int:\n'
+                "def branch(flag: bool) -> int:\n"
                 '    """Retourne 1 ou 2."""\n'
-                '    if flag:\n'
-                '        return 1\n'
-                '    return 2\n'
+                "    if flag:\n"
+                "        return 1\n"
+                "    return 2\n"
             )
             (src_pkg / "mod.py").write_text(mod_code, encoding="utf-8")
             test_code = (
-                'import unittest, warnings\n'
-                'from pkg_a.mod import branch\n'
-                'class T(unittest.TestCase):\n'
-                '    def test_branch(self):\n'
+                "import unittest, warnings\n"
+                "from pkg_a.mod import branch\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_branch(self):\n"
                 '        warnings.warn("alerte test", UserWarning)\n'
-                '        self.assertEqual(branch(True), 1)\n'
+                "        self.assertEqual(branch(True), 1)\n"
             )
             (tests_pkg / "test_mod.py").write_text(test_code, encoding="utf-8")
             copied: List[str] = []
@@ -213,28 +221,31 @@ class TestSuitesAndCoverage(unittest.TestCase):
             os.makedirs(tests_dir)
             calc_path = os.path.join(src_dir, "calc.py")
             calc_code = (
-                '# SPDX-License-Identifier: GPL-3.0-or-later\n'
+                "# SPDX-License-Identifier: GPL-3.0-or-later\n"
                 '"""Module calcul."""\n\n'
-                'def add(a: int, b: int) -> int:\n'
+                "def add(a: int, b: int) -> int:\n"
                 '    """Additionne deux entiers."""\n'
-                '    return a + b\n'
+                "    return a + b\n"
             )
             Path(calc_path).write_text(calc_code, encoding="utf-8")
             self.assertEqual(get_executable_lines(calc_path), {4, 6})
             tst_code = (
-                'import unittest\nfrom calc import add\n'
-                'class T(unittest.TestCase):\n'
-                '    def test_add(self):\n'
-                '        self.assertEqual(add(2, 3), 5)\n'
+                "import unittest\nfrom calc import add\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_add(self):\n"
+                "        self.assertEqual(add(2, 3), 5)\n"
             )
             Path(tests_dir, "test_calc.py").write_text(tst_code, encoding="utf-8")
             rep_path = os.path.join(tmp, "report.txt")
             cov_path = os.path.join(tmp, "cov.txt")
             cli_args = [
                 "--no-clipboard",
-                "--report-file", rep_path,
-                "--coverage-file", cov_path,
-                "--min-coverage", "85",
+                "--report-file",
+                rep_path,
+                "--coverage-file",
+                cov_path,
+                "--min-coverage",
+                "85",
             ]
             self.assertEqual(run_cli(tmp, cli_args), 0)
             self.assertIn("SUCCÈS", Path(rep_path).read_text(encoding="utf-8"))

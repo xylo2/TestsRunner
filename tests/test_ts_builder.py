@@ -61,18 +61,24 @@ class TestTsBuilderCascade(unittest.TestCase):
             log_file = root / "out.log"
             calls: list[list[str]] = []
 
-            def fake_subproc(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+            def fake_subproc(
+                cmd: list[str], **_kw: object
+            ) -> subprocess.CompletedProcess[str]:
                 calls.append(cmd)
                 return subprocess.CompletedProcess(
                     cmd, 2, stdout="src/index.ts(1,5): error TS2322", stderr=""
                 )
 
             with (
-                patch("tests_runner.ts_builder.subprocess.run", side_effect=fake_subproc),
+                patch(
+                    "tests_runner.ts_builder.subprocess.run", side_effect=fake_subproc
+                ),
                 patch("tests_runner.stage_tracker.run_node_tests") as mock_node,
             ):
                 runner = ClipboardTestRunner(
-                    str(root), use_clipboard=False, no_format=True,
+                    str(root),
+                    use_clipboard=False,
+                    no_format=True,
                     console_log_file=str(log_file),
                 )
                 rc = runner.run()
@@ -94,18 +100,24 @@ class TestTsBuilderCascade(unittest.TestCase):
             log_file = root / "build_ko.log"
             calls: list[list[str]] = []
 
-            def fake_subproc(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+            def fake_subproc(
+                cmd: list[str], **_kw: object
+            ) -> subprocess.CompletedProcess[str]:
                 calls.append(cmd)
                 code = 0 if cmd[-1] == "typecheck" else 1
                 err = "" if code == 0 else "Build failed: syntax error in bundle"
                 return subprocess.CompletedProcess(cmd, code, stdout="", stderr=err)
 
             with (
-                patch("tests_runner.ts_builder.subprocess.run", side_effect=fake_subproc),
+                patch(
+                    "tests_runner.ts_builder.subprocess.run", side_effect=fake_subproc
+                ),
                 patch("tests_runner.stage_tracker.run_node_tests") as mock_node,
             ):
                 runner = ClipboardTestRunner(
-                    str(root), use_clipboard=False, no_format=True,
+                    str(root),
+                    use_clipboard=False,
+                    no_format=True,
                     console_log_file=str(log_file),
                 )
                 rc = runner.run()
@@ -141,23 +153,27 @@ class TestTsBuilderCascade(unittest.TestCase):
             )
             (py_tests / "test_calc.py").write_text(
                 '# SPDX-License-Identifier: GPL-3.0-or-later\n"""Test."""\n'
-                'import unittest\nfrom PyMod.calc import add\n\n'
-                'class TestCalc(unittest.TestCase):\n'
+                "import unittest\nfrom PyMod.calc import add\n\n"
+                "class TestCalc(unittest.TestCase):\n"
                 '    """Suite."""\n'
-                '    def test_add(self) -> None:\n'
+                "    def test_add(self) -> None:\n"
                 '        """Vérifie add."""\n'
-                '        self.assertEqual(add(2, 3), 5)\n',
+                "        self.assertEqual(add(2, 3), 5)\n",
                 encoding="utf-8",
             )
             (root / "pyproject.toml").write_text(multiline, encoding="utf-8")
             log_file = root / "hybrid.log"
 
-            def fake_npm(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+            def fake_npm(
+                cmd: list[str], **_kw: object
+            ) -> subprocess.CompletedProcess[str]:
                 return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
 
             with patch("tests_runner.ts_builder.subprocess.run", side_effect=fake_npm):
                 rc = ClipboardTestRunner(
-                    str(root), use_clipboard=False, no_format=True,
+                    str(root),
+                    use_clipboard=False,
+                    no_format=True,
                     console_log_file=str(log_file),
                 ).run()
 

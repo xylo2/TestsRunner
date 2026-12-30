@@ -52,6 +52,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
             self.assertIsNotNone(venv_py)
             self.assertTrue(any("venv" in c for c in calls))
             self.assertTrue(any("-e" in c and tmp in c for c in calls))
+
     def test_resolve_venv_skips_editable_without_project_section(self) -> None:
         """Vérifie qu'un pyproject.toml sans [project] évite UNKNOWN-0.0.0."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,6 +88,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
             ["test_a", "test_b", "test_c"],
         )
         self.assertEqual(parse_failed_tests_arg(""), [])
+
     def test_repair_project_urls_svg_and_cleanup(self) -> None:
         """Vérifie la réparation des URLs, SVG, badges GitHub et purge."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -95,9 +97,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
             (root / "custom.tmp").write_text("temp2", encoding="utf-8")
             svg_file = root / "icon.svg"
             bad_svg: str = "http" + ":w3.org/2000/svg"
-            svg_file.write_text(
-                f'<svg xmlns="{bad_svg}"></svg>\n', encoding="utf-8"
-            )
+            svg_file.write_text(f'<svg xmlns="{bad_svg}"></svg>\n', encoding="utf-8")
             gh_base: str = "https://" + "github" + ".com"
             readme = root / "README.md"
             readme.write_text(
@@ -143,6 +143,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
             rd_txt: str = readme.read_text(encoding="utf-8")
             self.assertIn("/xylo2/DemoRepo/actions/workflows/ci.yml", rd_txt)
             self.assertIn("/xylo2/TestsRunner)", rd_txt)
+
     def test_code_rules_and_sizes(self) -> None:
         """Vérifie la détection SPDX, backticks et tailles JS/Python."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -228,7 +229,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
             src_dir.mkdir(parents=True)
             tests_dir.mkdir(parents=True)
             (src_dir / "partial.py").write_text(
-                '# SPDX-License-Identifier: GPL-3.0-or-later\n'
+                "# SPDX-License-Identifier: GPL-3.0-or-later\n"
                 '"""Module partiellement couvert."""\n\n'
                 'def covered_fn() -> int:\n    """Branche 1."""\n    return 1\n\n'
                 'def uncov_a() -> int:\n    """Branche 2."""\n    return 2\n\n'
@@ -249,9 +250,7 @@ class TestTestsRunnerPackage(unittest.TestCase):
             )
             self.assertEqual(runner.min_coverage, 85.0)
             self.assertEqual(runner.run(), 1)
-            self.assertIn(
-                "85.0%", Path(rep_file).read_text(encoding="utf-8")
-            )
+            self.assertIn("85.0%", Path(rep_file).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

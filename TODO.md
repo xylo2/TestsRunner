@@ -7,7 +7,7 @@ Suivi centralisé des évolutions pour la librairie partagée `TestsRunner` (`te
 > - Tout échec préalable dans une suite (`total_failed != 0`, ex. `watch_clipboard` KO) doit bloquer l'exécution des hooks E2E dépendants.
 > - Ne pas proposer le découpage automatique AST des compréhensions ou appels de fonction > 88 colonnes : le formatage structurel reste délégué à `ruff` / `black` (décision validée).
 
-*(Toutes les tâches prioritaires du plan d'évolution sont terminées.)*
+- [ ] Retirer l'option --fix qui est contreproductive, et à l'inverse, détecter les modules/classes/fonctions qui ont un commentaire trop minimaliste
 
 ## Évolutions à discuter
 - [ ] **Contrats d'interface machine (manifeste JSON généré depuis l'AST)** :

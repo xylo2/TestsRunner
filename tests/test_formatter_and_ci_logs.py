@@ -60,6 +60,7 @@ class TestFormatterAndCiLogs(unittest.TestCase):
             encoding="utf-8",
         )
         return src_dir
+
     def test_format_python_dirs_and_no_format_flag(self) -> None:
         """Exécute ruff format par défaut et l'ignore avec --no-format."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -122,6 +123,7 @@ class TestFormatterAndCiLogs(unittest.TestCase):
                 rc = ClipboardTestRunner(str(root), use_clipboard=False).run()
                 self.assertEqual(rc, 0)
                 self.assertEqual(calls, [])
+
     def test_resolve_github_repo_from_ssh_and_https_remotes(self) -> None:
         """Déduit owner/repo depuis origin SSH ou HTTPS et gère l'absence."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -150,16 +152,18 @@ class TestFormatterAndCiLogs(unittest.TestCase):
                 "AssertionError: 401 != 200\n",
             )
         zip_bytes: bytes = zip_buf.getvalue()
-        runs_json = json.dumps({
-            "workflow_runs": [
-                {
-                    "id": 999,
-                    "name": "CI",
-                    "head_branch": "main",
-                    "html_url": "https://github.com",
-                }
-            ]
-        }).encode("utf-8")
+        runs_json = json.dumps(
+            {
+                "workflow_runs": [
+                    {
+                        "id": 999,
+                        "name": "CI",
+                        "head_branch": "main",
+                        "html_url": "https://github.com",
+                    }
+                ]
+            }
+        ).encode("utf-8")
 
         def fake_get(url: str, _token: object) -> bytes:
             return zip_bytes if url.endswith("/logs") else runs_json
@@ -170,7 +174,9 @@ class TestFormatterAndCiLogs(unittest.TestCase):
         self.assertTrue(any("##[error]" in line for line in extracted))
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("tests_runner.github_ci_logs._github_get_bytes", side_effect=fake_get),
+            patch(
+                "tests_runner.github_ci_logs._github_get_bytes", side_effect=fake_get
+            ),
         ):
             rc, report = fetch_latest_failed_ci_logs(
                 tmp, repo="xylo2/Demo", token="ghp_test"

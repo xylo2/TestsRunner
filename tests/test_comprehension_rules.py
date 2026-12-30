@@ -47,14 +47,11 @@ class TestComprehensionRules(unittest.TestCase):
     def test_blocks_over_88_chars_multiline_span(self) -> None:
         """Bloque une compréhension multi-lignes avec une ligne > 88 car."""
         long_name: str = "x" * 82
-        code: str = (
-            "vals = [\n"
-            f"    item for item in {long_name}\n"
-            "]\n"
-        )
+        code: str = f"vals = [\n    item for item in {long_name}\n]\n"
         issues: list[str] = _audit_snippet(code)
         self.assertEqual(len(issues), 1)
         self.assertIn("> 88 car.", issues[0])
+
     def test_blocks_exact_boundary_88_vs_89(self) -> None:
         """Autorise exactement 88 caractères et bloque à 89 caractères."""
         prefix: str = "res = [v for v in "

@@ -43,8 +43,6 @@ def _audit_suites_quality(
         all_errors.extend(weak_issues)
     else:
         all_warnings.extend(weak_issues)
-
-
 def _audit_source_dirs(
     project_root: str,
     config: Dict[str, Any],
@@ -54,7 +52,7 @@ def _audit_source_dirs(
 ) -> None:
     """Contrôle SPDX, docstrings et tailles des fichiers et fonctions."""
     require_spdx: bool = bool(config.get("require_spdx", True))
-    extra_excl: Iterable[str] = config.get("extra_excluded_dirs", [])
+    extra_excl: Iterable[str] = config.get("extra_excluded_dirs", ())
     warn_file: int = int(config.get("warn_file_lines", 210))
     max_file: int = int(config.get("max_file_lines", 250))
     warn_func: int = int(config.get("warn_function_lines", 35))
@@ -85,6 +83,7 @@ def _audit_source_dirs(
         max_e2e_lines=int(config.get("max_e2e_file_lines", 400)),
         warn_func_lines=warn_func,
         max_func_lines=max_func,
+        extra_excluded=extra_excl,
     )
     all_errors.extend(e2e_f_errs + e2e_fn_errs)
     all_warnings.extend(e2e_warns)
@@ -98,7 +97,7 @@ def run_project_audits(
     allow_format: bool = True,
 ) -> Tuple[List[str], List[str], List[str]]:
     """Exécute le formatage, la réparation d'URLs, SPDX, tailles et qualité."""
-    extra_excl: Iterable[str] = config.get("extra_excluded_dirs", [])
+    extra_excl: Iterable[str] = config.get("extra_excluded_dirs", ())
     should_format: bool = (
         not check_only and allow_format and bool(config.get("auto_format", True))
     )
@@ -108,11 +107,11 @@ def run_project_audits(
             project_root,
             extra_excluded=extra_excl,
         )
-    found_artifacts: List[str] = []
+    found_artifacts: List[str] = list()
     url_results: Dict[str, int] = repair_project_urls(
         Path(project_root),
         extra_excluded_dirs=extra_excl,
-        extra_artifacts=config.get("temp_artifacts", []),
+        extra_artifacts=config.get("temp_artifacts", ()),
         extra_domains=config.get("canonical_domains", {}),
         url_replacements=config.get("url_replacements", {}),
         repo_name=str(config.get("repo_name", "")),
@@ -120,14 +119,14 @@ def run_project_audits(
         found_artifacts=found_artifacts,
     )
     repaired_files: List[str] = sorted(k for k, v in url_results.items() if v)
-    all_errors: List[str] = []
-    all_warnings: List[str] = []
+    all_errors: List[str] = list()
+    all_warnings: List[str] = list()
     if check_only:
         for artifact in found_artifacts:
             all_errors.append(f"Artefact temporaire interdit : {artifact}")
         for f_path in repaired_files:
             all_errors.append(f"URL/SVG non normalisé : {f_path}")
-        repaired_files = []
+        repaired_files = list()
     _audit_source_dirs(project_root, config, auto_fix, all_errors, all_warnings)
     _audit_suites_quality(project_root, config, all_errors, all_warnings)
     return all_errors, all_warnings, repaired_files

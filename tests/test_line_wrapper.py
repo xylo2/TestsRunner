@@ -60,6 +60,7 @@ class TestLineWrapper(unittest.TestCase):
         res: str = str(fn("Alice"))
         self.assertIn("application de traitement securise", res)
         self.assertIn("Alice", res)
+
     def test_preserves_implicit_concat_and_parenthesized_strings(self) -> None:
         """Ne rajoute pas de parenthèses sur une concaténation implicite existante."""
         src: str = (
@@ -117,6 +118,7 @@ class TestLineWrapper(unittest.TestCase):
         wrapped: str = wrap_python_long_lines(src, limit=88)
         ns = self._assert_no_callable_string_and_exec(wrapped)
         self.assertIs(ns["ok"], True)
+
     def test_top_level_and_backslash_implicit_concat(self) -> None:
         """Vérifie une concaténation implicite au niveau module et avec backslash."""
         src: str = (
@@ -155,7 +157,7 @@ class TestLineWrapper(unittest.TestCase):
             '"""Docstring courte."""\n'
             f'URL = "{url_val}"\n'
             'MSG = f"Valeur complexe : {very_long_expression_call(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)}"\n'
-            'NEST = f"Dict avec accolades internes {data[\'a{b}\']} et suite suffisamment longue pour etre coupee proprement"\n'
+            "NEST = f\"Dict avec accolades internes {data['a{b}']} et suite suffisamment longue pour etre coupee proprement\"\n"
         )
         wrapped: str = wrap_python_long_lines(src, limit=88)
         ast.parse(wrapped)
@@ -183,6 +185,7 @@ class TestLineWrapper(unittest.TestCase):
             for line in out.splitlines():
                 if "${userName}" not in line:
                     self.assertLessEqual(len(line), 88, msg=f"Ligne > 88 : {line}")
+
     def test_validate_js_batch_accepts_multiline_esm_and_rejects_broken(self) -> None:
         """Valide en une passe un module ES multi-lignes et rejette un fichier invalide."""
         node_bin = find_node_binary()

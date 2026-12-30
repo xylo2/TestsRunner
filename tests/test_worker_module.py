@@ -11,6 +11,7 @@ import unittest
 
 from tests_runner.worker import run_worker_session
 
+
 class TestWorkerModule(unittest.TestCase):
     """Vérifie l'exécution directe du module worker (ok, skip, fail)."""
 
@@ -49,7 +50,7 @@ class TestWorkerModule(unittest.TestCase):
             lines = buf.getvalue().splitlines()
             self.assertIn("__TOTAL__:3", lines)
             events = [
-                json.loads(ln[len("__EVENT__:"):])
+                json.loads(ln[len("__EVENT__:") :])
                 for ln in lines
                 if ln.startswith("__EVENT__:")
             ]
@@ -57,12 +58,11 @@ class TestWorkerModule(unittest.TestCase):
             self.assertEqual(statuses["Demo.test_pass"], "ok")
             self.assertEqual(statuses["Demo.test_skipped"], "skip")
             self.assertEqual(statuses["Demo.test_fail"], "fail")
-            summary_line = next(
-                ln for ln in lines if ln.startswith("__WORKER_JSON__:")
-            )
-            summary = json.loads(summary_line[len("__WORKER_JSON__:"):])
+            summary_line = next(ln for ln in lines if ln.startswith("__WORKER_JSON__:"))
+            summary = json.loads(summary_line[len("__WORKER_JSON__:") :])
             self.assertEqual((summary["total"], summary["failed"]), (3, 1))
             self.assertIn("ÉCHECS Demo (1/3)", summary["diag"])
+
 
 if __name__ == "__main__":
     unittest.main()

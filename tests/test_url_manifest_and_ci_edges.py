@@ -21,6 +21,7 @@ from tests_runner.github_ci_logs import (
 from tests_runner.runner import run_cli
 from tests_runner.url_fixer import repair_project_urls
 
+
 class TestUrlManifestAndCiEdges(unittest.TestCase):
     """Vérifie la réparation MV3, les sorties CLI auto et les erreurs CI."""
 
@@ -49,36 +50,50 @@ class TestUrlManifestAndCiEdges(unittest.TestCase):
             repaired_txt = mf_path.read_text(encoding="utf-8")
             self.assertNotIn("*://https://", repaired_txt)
             self.assertIn(f"*://*.{g_com}/*", repaired_txt)
+
     def test_github_ci_logs_http_errors_gh_cli_and_tail_fallback(self) -> None:
         """Gère HTTP 403, repli gh auth token et logs sans motif d'erreur connu."""
-        with patch.dict("os.environ", {"GITHUB_TOKEN": "", "GH_TOKEN": ""}, clear=False):
+        with patch.dict(
+            "os.environ", {"GITHUB_TOKEN": "", "GH_TOKEN": ""}, clear=False
+        ):
             with patch(
                 "tests_runner.github_ci_logs.subprocess.run",
-                return_value=subprocess.CompletedProcess([], 0, stdout="gho_cli_tok\n", stderr=""),
+                return_value=subprocess.CompletedProcess(
+                    [], 0, stdout="gho_cli_tok\n", stderr=""
+                ),
             ):
                 self.assertEqual(resolve_github_token(), "gho_cli_tok")
 
         zip_buf = io.BytesIO()
         with zipfile.ZipFile(zip_buf, "w") as zf:
             zf.writestr("job.txt", "Ligne normale 1\nLigne finale sans tag\n")
-        runs_json = json.dumps({
-            "workflow_runs": [{"id": 42, "name": "Build", "head_branch": "dev"}]
-        }).encode("utf-8")
+        runs_json = json.dumps(
+            {"workflow_runs": [{"id": 42, "name": "Build", "head_branch": "dev"}]}
+        ).encode("utf-8")
 
         def fake_get_tail(url: str, _tok: object) -> bytes:
             return zip_buf.getvalue() if url.endswith("/logs") else runs_json
 
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("tests_runner.github_ci_logs._github_get_bytes", side_effect=fake_get_tail),
+            patch(
+                "tests_runner.github_ci_logs._github_get_bytes",
+                side_effect=fake_get_tail,
+            ),
         ):
-            rc_tail, out_tail = fetch_latest_failed_ci_logs(tmp, repo="xylo2/App", token="t")
+            rc_tail, out_tail = fetch_latest_failed_ci_logs(
+                tmp, repo="xylo2/App", token="t"
+            )
             self.assertEqual(rc_tail, 1)
             self.assertIn("Ligne finale sans tag", out_tail)
 
             http_err = urllib.error.HTTPError("https://api", 403, "Forbidden", {}, None)
-            with patch("tests_runner.github_ci_logs._github_get_bytes", side_effect=http_err):
-                rc_http, out_http = fetch_latest_failed_ci_logs(tmp, repo="xylo2/App", token="t")
+            with patch(
+                "tests_runner.github_ci_logs._github_get_bytes", side_effect=http_err
+            ):
+                rc_http, out_http = fetch_latest_failed_ci_logs(
+                    tmp, repo="xylo2/App", token="t"
+                )
             self.assertEqual(rc_http, 1)
             self.assertIn("Erreur API GitHub (403)", out_http)
 
@@ -116,6 +131,7 @@ class TestUrlManifestAndCiEdges(unittest.TestCase):
             self.assertTrue((root / "DemoPkg_coverage.txt").is_file())
             sum_txt = (root / "DemoPkg_tests.summary.log").read_text(encoding="utf-8")
             self.assertIn("couverture de code : ok (100.0% >= 85.0%)", sum_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,7 @@ from unittest.mock import patch
 from tests_runner.audit_runner import run_project_audits
 from tests_runner.project_files import find_venv_binary, iter_project_files
 
+
 class TestProjectFiles(unittest.TestCase):
     """Vérifie l'exploration unifiée des fichiers et la recherche d'outils."""
 
@@ -73,6 +74,7 @@ class TestProjectFiles(unittest.TestCase):
             with patch("tests_runner.project_files.shutil.which", return_value=None):
                 found = find_venv_binary(("customtool",), search_root=project)
             self.assertEqual(found, ("customtool", str(fake_tool)))
+
 
 if __name__ == "__main__":
     unittest.main()

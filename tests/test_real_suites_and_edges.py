@@ -46,6 +46,7 @@ class TestRealSuitesAndEdges(unittest.TestCase):
             self.assertIn("ÉCHECS SuiteKO (2/2)", diag)
             self.assertIn("AssertionError: 1 != 2", diag)
             self.assertIn("KeyError: 'cle_absente'", diag)
+
     def test_real_node_suite_runs_pass_and_fail_specs(self) -> None:
         """Exécute un vrai fichier *.test.js via node --test (succès et échec)."""
         node_bin = find_node_binary()
@@ -102,7 +103,9 @@ class TestRealSuitesAndEdges(unittest.TestCase):
                 )
             self.assertTrue(ok_build)
             self.assertEqual(diag_build, "")
-            self.assertIn("vérification TypeScript (Web) : non exécutés", ctx_ok.stages.lines)
+            self.assertIn(
+                "vérification TypeScript (Web) : non exécutés", ctx_ok.stages.lines
+            )
             self.assertIn("build TypeScript (Web) : ok", ctx_ok.stages.lines)
 
     def test_code_rules_handles_syntax_error_with_autofix(self) -> None:

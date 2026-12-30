@@ -62,6 +62,7 @@ class TestAdaptersAndAutoFix(unittest.TestCase):
         self.assertEqual(obj.val, 1)
         self.assertFalse(hasattr(obj, "extra"))
         os.environ.pop("TR_TEMP_VAR", None)
+
     def test_discover_function_tests_sync_async_and_fixtures(self) -> None:
         """Exécute des fonctions test_* sync/async avec conftest et tmp_path."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -71,8 +72,7 @@ class TestAdaptersAndAutoFix(unittest.TestCase):
             (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
             (tests_dir / "__init__.py").write_text("", encoding="utf-8")
             (tests_dir / "conftest.py").write_text(
-                "def temp_sample():\n"
-                "    return 'fixture_ok'\n",
+                "def temp_sample():\n    return 'fixture_ok'\n",
                 encoding="utf-8",
             )
             (tests_dir / "test_fn_demo.py").write_text(
@@ -107,9 +107,7 @@ class TestAdaptersAndAutoFix(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp, "mod_no_doc.py")
             target.write_text(
-                "class Box:\n"
-                "    def compute(self, x):\n"
-                "        return x * 2\n",
+                "class Box:\n    def compute(self, x):\n        return x * 2\n",
                 encoding="utf-8",
             )
             violations = check_directory_rules(tmp, require_spdx=True, auto_fix=True)
@@ -119,6 +117,7 @@ class TestAdaptersAndAutoFix(unittest.TestCase):
             self.assertIn('"""Module mod_no_doc.py."""', fixed_txt)
             self.assertIn('"""Classe Box."""', fixed_txt)
             self.assertIn('"""Fonction compute."""', fixed_txt)
+
     def test_parse_v8_coverage_and_combined_report(self) -> None:
         """Vérifie le calcul de couverture V8 Node.js et la fusion."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -157,19 +156,16 @@ class TestAdaptersAndAutoFix(unittest.TestCase):
                     }
                 ]
             }
-            (v8_dir / "cov_0.json").write_text(
-                json.dumps(payload), encoding="utf-8"
-            )
+            (v8_dir / "cov_0.json").write_text(json.dumps(payload), encoding="utf-8")
             rows, tot_exec, tot_hit = parse_v8_coverage_dir(str(v8_dir), tmp)
             self.assertEqual(len(rows), 1)
             self.assertEqual((tot_exec, tot_hit), (4, 2))
             cov_out = os.path.join(tmp, "combined.txt")
-            rate = build_combined_coverage_report(
-                [], tmp, None, str(v8_dir), cov_out
-            )
+            rate = build_combined_coverage_report([], tmp, None, str(v8_dir), cov_out)
             self.assertEqual(rate, 50.0)
             cov_txt = Path(cov_out).read_text(encoding="utf-8")
             self.assertIn("Couverture Node.js (V8)", cov_txt)
+
     def test_helpers_clipboard_tokens_and_discovery(self) -> None:
         """Vérifie copy_to_clipboard, tokens JSON, node et discovery."""
         copied_buf: list[str] = []

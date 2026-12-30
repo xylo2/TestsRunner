@@ -48,6 +48,7 @@ class TestConsoleDisplay(unittest.TestCase):
             tee.flush()
             self.assertTrue(log_f.closed)
             self.assertTrue(target_f.closed)
+
     def test_console_log_session_captures_unhandled_exception(self) -> None:
         """Enregistre le traceback dans .log et .summary.log en cas de crash."""
         with tempfile.TemporaryDirectory() as tmp:

@@ -17,6 +17,7 @@ from tests_runner.diagnostic_compact import (
     write_ai_log,
 )
 
+
 class TestDiagnosticCompact(unittest.TestCase):
     """Vérifie le regroupement qualité et l'export .summary.log."""
 
@@ -55,6 +56,7 @@ class TestDiagnosticCompact(unittest.TestCase):
             content = written.read_text(encoding="utf-8")
             self.assertIn("ÉCHEC (1/10 tests KO)", content)
             self.assertEqual(content.count("  at frame"), 600)
+
     def test_size_warnings_shown_on_success_and_hidden_on_failure(self) -> None:
         """Affiche fonctions et fichiers en succès et les masque en échec."""
         sample_warns = [
@@ -66,22 +68,42 @@ class TestDiagnosticCompact(unittest.TestCase):
         out_ok = io.StringIO()
         with redirect_stdout(out_ok):
             rc_ok = emit_runner_report(
-                5, 0, [], [], blocks_ok, "", None, None,
-                False, lambda _: None, lambda t: t,
+                5,
+                0,
+                [],
+                [],
+                blocks_ok,
+                "",
+                None,
+                None,
+                False,
+                lambda _: None,
+                lambda t: t,
             )
         txt_ok = out_ok.getvalue()
         self.assertEqual(rc_ok, 0)
         self.assertIn("Fonctions à surveiller (warning > 35 lignes, max 50) :", txt_ok)
         self.assertIn("tests_runner/cli_args.py::run_suites (36 lignes)", txt_ok)
-        self.assertIn("Fichiers à surveiller (warning >= 210 lignes, max 250) :", txt_ok)
+        self.assertIn(
+            "Fichiers à surveiller (warning >= 210 lignes, max 250) :", txt_ok
+        )
         self.assertIn("tests_runner/code_rules.py (216 lignes)", txt_ok)
         blocks_ko: list[str] = []
         append_audit_blocks(["err.py: SPDX manquant"], sample_warns, blocks_ko)
         out_ko = io.StringIO()
         with redirect_stdout(out_ko):
             rc_ko = emit_runner_report(
-                5, 1, ["err.py: SPDX manquant"], [], blocks_ko, "", None, None,
-                False, lambda _: None, lambda t: t,
+                5,
+                1,
+                ["err.py: SPDX manquant"],
+                [],
+                blocks_ko,
+                "",
+                None,
+                None,
+                False,
+                lambda _: None,
+                lambda t: t,
             )
         self.assertEqual(rc_ko, 1)
         self.assertNotIn("AVERTISSEMENTS TAILLE", out_ko.getvalue())
@@ -104,7 +126,9 @@ class TestDiagnosticCompact(unittest.TestCase):
             "Fonctions trop longues (erreur > 65 lignes) :\n  - panel.js::open (77 lignes)",
             rendered,
         )
-        self.assertIn("Fichiers trop longs (erreur > 300 lignes — vérifie ta méthode", rendered)
+        self.assertIn(
+            "Fichiers trop longs (erreur > 300 lignes — vérifie ta méthode", rendered
+        )
         self.assertIn("  - big.js (310 lignes)", rendered)
 
     def test_stage_lines_rendered_in_summary_report_and_stdout(self) -> None:
@@ -122,16 +146,33 @@ class TestDiagnosticCompact(unittest.TestCase):
             buf = io.StringIO()
             with redirect_stdout(buf):
                 rc = emit_runner_report(
-                    2, 1, [], [], [], "", str(con_log), str(rep_log),
-                    False, lambda _: None, lambda t: t, stage_lines=stages,
+                    2,
+                    1,
+                    [],
+                    [],
+                    [],
+                    "",
+                    str(con_log),
+                    str(rep_log),
+                    False,
+                    lambda _: None,
+                    lambda t: t,
+                    stage_lines=stages,
                 )
             self.assertEqual(rc, 1)
             sum_txt = build_ai_log_path(str(con_log)).read_text(encoding="utf-8")
-            for target in (buf.getvalue(), rep_log.read_text(encoding="utf-8"), sum_txt):
-                self.assertIn("tests sur la syntaxe des fichiers .py (app) : ok", target)
+            for target in (
+                buf.getvalue(),
+                rep_log.read_text(encoding="utf-8"),
+                sum_txt,
+            ):
+                self.assertIn(
+                    "tests sur la syntaxe des fichiers .py (app) : ok", target
+                )
                 self.assertIn("tests python (app) : ok", target)
                 self.assertIn("tests node (app) : non exécutés", target)
                 self.assertIn("tests e2e : ko\n  AssertionError: titre", target)
+
 
 if __name__ == "__main__":
     unittest.main()

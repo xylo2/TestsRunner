@@ -48,6 +48,7 @@ class TestQualityChecker(unittest.TestCase):
             self.assertTrue(any("test sans assertion" in f for f in findings))
             self.assertTrue(any("assertions triviales" in f for f in findings))
             self.assertTrue(any("2 mocks > 1 assertions" in f for f in findings))
+
     def test_runner_blocking_vs_warning_config(self) -> None:
         """Vérifie fail_on_weak_tests et audit_test_quality dans pyproject.toml."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,12 +101,12 @@ class TestQualityChecker(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "compact_py.py").write_text(
-                '# SPDX-License-Identifier: GPL-3.0-or-later\n'
+                "# SPDX-License-Identifier: GPL-3.0-or-later\n"
                 '"""Mod."""\n\n'
-                'def f(x):\n'
+                "def f(x):\n"
                 '    """Doc."""\n'
-                '    a = 1; b = 2\n'
-                '    if x: return a + b\n',
+                "    a = 1; b = 2\n"
+                "    if x: return a + b\n",
                 encoding="utf-8",
             )
             Path(tmp, "compact_js.js").write_text(

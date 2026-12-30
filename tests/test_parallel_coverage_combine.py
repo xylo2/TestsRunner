@@ -21,29 +21,29 @@ class TestParallelCoverageCombine(unittest.TestCase):
             src_dir.mkdir(parents=True)
             tests_dir.mkdir(parents=True)
             (src_dir / "widget_logic.py").write_text(
-                '# SPDX-License-Identifier: GPL-3.0-or-later\n'
+                "# SPDX-License-Identifier: GPL-3.0-or-later\n"
                 '"""Module dual core/gui."""\n\n'
-                'def core_part() -> int:\n'
+                "def core_part() -> int:\n"
                 '    """Branche core."""\n'
-                '    return 1\n\n'
-                'def gui_part() -> int:\n'
+                "    return 1\n\n"
+                "def gui_part() -> int:\n"
                 '    """Branche gui."""\n'
-                '    return 2\n',
+                "    return 2\n",
                 encoding="utf-8",
             )
             (tests_dir / "test_core_only.py").write_text(
-                'import unittest\nfrom widget_logic import core_part\n'
-                'class TC(unittest.TestCase):\n'
-                '    def test_c(self): self.assertEqual(core_part(), 1)\n',
+                "import unittest\nfrom widget_logic import core_part\n"
+                "class TC(unittest.TestCase):\n"
+                "    def test_c(self): self.assertEqual(core_part(), 1)\n",
                 encoding="utf-8",
             )
             (tests_dir / "test_gui_only.py").write_text(
-                'import sys, types, unittest\n'
+                "import sys, types, unittest\n"
                 'sys.modules.setdefault("tkinter", types.ModuleType("tkinter"))\n'
-                'import tkinter  # noqa: F401\n'
-                'from widget_logic import gui_part\n'
-                'class TG(unittest.TestCase):\n'
-                '    def test_g(self): self.assertEqual(gui_part(), 2)\n',
+                "import tkinter  # noqa: F401\n"
+                "from widget_logic import gui_part\n"
+                "class TG(unittest.TestCase):\n"
+                "    def test_g(self): self.assertEqual(gui_part(), 2)\n",
                 encoding="utf-8",
             )
             cov_path: str = os.path.join(tmp, "cov.txt")

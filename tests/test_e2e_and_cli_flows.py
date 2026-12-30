@@ -35,6 +35,8 @@ def _seed_valid_repo(root: Path) -> None:
         "        self.assertEqual(val(), 1)\n",
         encoding="utf-8",
     )
+
+
 class TestE2EAndCliFlows(unittest.TestCase):
     """Vérifie l'exécution E2E réelle, la relance .venv et les hooks."""
 
@@ -57,10 +59,18 @@ class TestE2EAndCliFlows(unittest.TestCase):
             with redirect_stdout(buf_ok):
                 rc_ok = run_cli(
                     tmp,
-                    ["--no-clipboard", "--e2e-strict", "--console-log-file", str(log_ok)],
+                    [
+                        "--no-clipboard",
+                        "--e2e-strict",
+                        "--console-log-file",
+                        str(log_ok),
+                    ],
                 )
             self.assertEqual(rc_ok, 0)
-            self.assertIn("tests e2e : ok", (root / "e2e_ok.summary.log").read_text(encoding="utf-8"))
+            self.assertIn(
+                "tests e2e : ok",
+                (root / "e2e_ok.summary.log").read_text(encoding="utf-8"),
+            )
 
             e2e_script.write_text(
                 "import sys\n"
@@ -80,11 +90,14 @@ class TestE2EAndCliFlows(unittest.TestCase):
             sum_ko = (root / "e2e_ko.summary.log").read_text(encoding="utf-8")
             self.assertIn("tests e2e : ko", sum_ko)
             self.assertIn("AssertionError: E2E KO", sum_ko)
+
     def test_e2e_hook_missing_script_strict_vs_permissive(self) -> None:
         """Signale un hook E2E manquant uniquement en mode strict."""
         with tempfile.TemporaryDirectory() as tmp:
             failed: list[str] = []
-            res_perm = run_e2e_hook_command(tmp, "SuiteA", "absent_e2e.py", strict=False)
+            res_perm = run_e2e_hook_command(
+                tmp, "SuiteA", "absent_e2e.py", strict=False
+            )
             self.assertEqual(res_perm, (0, 0, ""))
             cnt, fail, diag = run_e2e_hook_command(
                 tmp, "SuiteA", "absent_e2e.py", strict=True, failed_collector=failed
@@ -105,14 +118,21 @@ class TestE2EAndCliFlows(unittest.TestCase):
             (root / "requirements.txt").write_text("coverage>=7.0\n", encoding="utf-8")
             cmds: list[list[str]] = []
 
-            def fake_subproc(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+            def fake_subproc(
+                cmd: list[str], **_kw: object
+            ) -> subprocess.CompletedProcess[str]:
                 cmds.append(list(cmd))
                 return subprocess.CompletedProcess(cmd, 0)
 
             venv_py = str(root / ".venv" / "Scripts" / "python.exe")
-            with patch("tests_runner.env_discovery.subprocess.run", side_effect=fake_subproc):
+            with patch(
+                "tests_runner.env_discovery.subprocess.run", side_effect=fake_subproc
+            ):
                 _install_venv_deps(
-                    venv_py, tmp, str(root / "pyproject.toml"), str(root / "requirements.txt")
+                    venv_py,
+                    tmp,
+                    str(root / "pyproject.toml"),
+                    str(root / "requirements.txt"),
                 )
             self.assertTrue((root / ".venv" / ".deps_installed").is_file())
             self.assertTrue(any("-r" in c for c in cmds))
@@ -120,17 +140,26 @@ class TestE2EAndCliFlows(unittest.TestCase):
 
             rel_cmds: list[tuple[list[str], dict[str, str]]] = []
 
-            def fake_relaunch(cmd: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+            def fake_relaunch(
+                cmd: list[str], **kw: object
+            ) -> subprocess.CompletedProcess[str]:
                 rel_cmds.append((list(cmd), dict(kw.get("env") or {})))
                 return subprocess.CompletedProcess(cmd, 0)
 
             prev_active = os.environ.pop("TESTS_RUNNER_VENV_ACTIVE", None)
             try:
                 with (
-                    patch("tests_runner.runner.resolve_venv_python", return_value=venv_py),
-                    patch("tests_runner.cli_args.subprocess.run", side_effect=fake_relaunch),
+                    patch(
+                        "tests_runner.runner.resolve_venv_python", return_value=venv_py
+                    ),
+                    patch(
+                        "tests_runner.cli_args.subprocess.run",
+                        side_effect=fake_relaunch,
+                    ),
                 ):
-                    rc = run_cli(tmp, ["--no-clipboard", "--console-log-file", "out.log"])
+                    rc = run_cli(
+                        tmp, ["--no-clipboard", "--console-log-file", "out.log"]
+                    )
             finally:
                 if prev_active is not None:
                     os.environ["TESTS_RUNNER_VENV_ACTIVE"] = prev_active
@@ -156,6 +185,7 @@ class TestE2EAndCliFlows(unittest.TestCase):
             rep_txt = rep.read_text(encoding="utf-8")
             self.assertIn(f"tests python ({root.name}) : non exécutés", rep_txt)
             self.assertIn("tests e2e (tests) : non exécutés", rep_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

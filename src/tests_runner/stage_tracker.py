@@ -228,14 +228,13 @@ def execute_all_suites(
     node_checker: Callable[..., Tuple[int, List[str]]] = check_node_syntax,
     node_runner: Callable[..., Tuple[int, int, str]] = run_node_tests,
 ) -> Tuple[int, int, List[str]]:
-    """Exécute toutes les suites Python, Node.js et leurs hooks E2E."""
+    """Exécute toutes les suites puis leurs hooks E2E si 0 échec global."""
     ctx: ExecutionContext = _coerce_context(runner)
     total_tests, total_failed, blocks = 0, 0, []
     scan_dirs = resolve_scan_dirs(ctx.project_root, ctx.config)
     e2e_hooks: Dict[str, str] = get_suite_e2e_hooks(ctx.config)
-    for label, tests_dir, top_dir in discover_project_suites(
-        ctx.project_root, ctx.config
-    ):
+    discovered = discover_project_suites(ctx.project_root, ctx.config)
+    for label, tests_dir, top_dir in discovered:
         r_cnt, f_cnt, diag = _run_python_stage(
             ctx,
             label,
@@ -252,13 +251,19 @@ def execute_all_suites(
         blocks.extend(d for d in (diag, j_diag) if d)
         total_tests += r_cnt + j_cnt
         total_failed += f_cnt + j_fail
-        if label in e2e_hooks:
-            h_cnt, h_fail = _run_e2e_or_hook(
-                ctx, total_failed, blocks, suite_label=label, hook_cmd=e2e_hooks[label]
-            )
-            total_tests += h_cnt
-            total_failed += h_fail
-    if not e2e_hooks:
+    if e2e_hooks:
+        for label, _, _ in discovered:
+            if label in e2e_hooks:
+                h_cnt, h_fail = _run_e2e_or_hook(
+                    ctx,
+                    total_failed,
+                    blocks,
+                    suite_label=label,
+                    hook_cmd=e2e_hooks[label],
+                )
+                total_tests += h_cnt
+                total_failed += h_fail
+    else:
         e_cnt, e_fail = _run_e2e_or_hook(ctx, total_failed, blocks)
         total_tests += e_cnt
         total_failed += e_fail

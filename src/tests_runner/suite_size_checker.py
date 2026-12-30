@@ -4,7 +4,7 @@
 
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from tests_runner.code_size_checker import (
     E2E_EXTENSIONS,
@@ -24,7 +24,6 @@ from tests_runner.code_size_checker import (
     _audit_single_file_sizes,
 )
 from tests_runner.effective_lines import get_effective_line_set
-
 
 def measure_file_effective_lines(
     rel_path: str,
@@ -53,8 +52,6 @@ def measure_file_effective_lines(
     w_lim = int(cfg.get("warn_file_lines", WARN_FILE_LINES))
     m_lim = int(cfg.get("max_file_lines", MAX_FILE_LINES))
     return eff_count, w_lim, m_lim
-
-
 def check_e2e_sizes(
     project_root: str,
     e2e_script: Optional[Path] = None,
@@ -62,9 +59,10 @@ def check_e2e_sizes(
     max_e2e_lines: int = MAX_E2E_FILE_LINES,
     warn_func_lines: int = WARN_FUNCTION_LINES,
     max_func_lines: int = MAX_FUNCTION_LINES,
+    extra_excluded: Iterable[str] = (),
 ) -> Tuple[List[str], List[str], List[str]]:
     """Contrôle la taille effective du lanceur E2E et des dossiers e2e/."""
-    out_lists: Tuple[List[str], List[str], List[str]] = ([], [], [])
+    out_lists: Tuple[List[str], List[str], List[str]] = (list(), list(), list())
     bounds: Tuple[int, int, int, int] = (
         warn_e2e_lines,
         max_e2e_lines,
@@ -72,7 +70,7 @@ def check_e2e_sizes(
         max_func_lines,
     )
     seen: Set[str] = set()
-    excluded: Set[str] = SKIP_DIRS - {"tests"}
+    excluded: Set[str] = (SKIP_DIRS - {"tests"}) | set(extra_excluded)
     if e2e_script is not None and e2e_script.is_file():
         real_s: str = os.path.realpath(str(e2e_script))
         seen.add(os.path.normcase(real_s))
@@ -95,7 +93,6 @@ def check_e2e_sizes(
             _audit_single_file_sizes(full_path, rel_p, ext, bounds, out_lists)
     return out_lists
 
-
 def check_test_suite_sizes(
     test_dirs: List[str],
     base_dir: str,
@@ -105,7 +102,7 @@ def check_test_suite_sizes(
     max_test_func_lines: int = MAX_TEST_FUNC_LINES,
 ) -> Tuple[List[str], List[str], List[str]]:
     """Contrôle la taille effective des fichiers et fonctions de tests unitaires."""
-    out_lists: Tuple[List[str], List[str], List[str]] = ([], [], [])
+    out_lists: Tuple[List[str], List[str], List[str]] = (list(), list(), list())
     bounds: Tuple[int, int, int, int] = (
         warn_test_file_lines,
         max_test_file_lines,
