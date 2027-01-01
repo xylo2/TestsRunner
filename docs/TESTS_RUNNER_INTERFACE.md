@@ -11,7 +11,13 @@ Installation via pip en mode éditable depuis le dépôt local :
 
 Fonctions et classes publiques principales du module `tests_runner` :
 * `run_cli(project_root: str, argv: Optional[List[str]] = None) -> int` :
-  point d'entrée principal avec bascule automatique vers `.venv`/`venv` (local ou parent).
+  point d'entrée principal avec bascule automatique vers `.venv`/`venv` (local ou parent)
+  et synchronisation locale en mode éditable (`-e`) des dépôts frères déclarés dans
+  `requirements-dev.txt` (hors CI).
+* `sync_editable_dev_deps(venv_py: str, project_root: str) -> List[str]` (`tests_runner.editable_sync`) :
+  détecte les entrées `-e ../<Frere>` présentes sur le disque local dans `requirements-dev.txt`
+  et lie automatiquement via `pip install --no-deps -e` celles non encore installées en mode éditable
+  (inactif sous `CI`, `GITHUB_ACTIONS`, `GITLAB_CI` ou `TF_BUILD`).
 * `ClipboardTestRunner`, `CoverageReporter`, `CoverageRow` :
   orchestration, exécution parallèle isolée (`core` et `gui`), fusion `coverage.py`
   (`config_file=False`) et calcul systématique de couverture (seuil par défaut : `85.0 %`).
@@ -56,7 +62,6 @@ Fonctions et classes publiques principales du module `tests_runner` :
   pour fichiers `.py`/`.js` (`210`/`250`), `.css` (`300`/`350`), E2E `run_e2e_chromium.py`
   et `e2e/` (`300`/`400`), tests unitaires (`350`/`450` fichier, `60`/`90` fonction/test),
   fonctions sources (`35`/`50`), et aucune limite de lignes sur `.html`.
-
 ## Options CLI et configuration (`pyproject.toml`)
 
 Le lanceur expose les options en ligne de commande suivantes :
