@@ -62,7 +62,7 @@ Fonctions et classes publiques principales du module `tests_runner` :
 Le lanceur expose les options en ligne de commande suivantes :
 * `--fix` : insère automatiquement l'en-tête SPDX GPL v3 et les docstrings/commentaires
   minimaux manquants dans les fichiers `.py` et `.js` avant l'audit, et découpe les
-  chaînes/commentaires dépassant 88 colonnes.
+  chaînes/commentaires dépassant 88 colonnes. Attention, problème. Les docstrings/commentaires manquants ajoutés sont une mauvaise pratique car ils n'apportent rien. La commande fix devra être corrigée pour ne conserver que l'entête et le découpage.
 * `--no-format` : désactive le formatage automatique `ruff` / `black` et le découpage
   des lignes longues avant l'audit.
 * `--ci-logs` : récupère et résume les journaux des derniers workflows GitHub Actions KO.

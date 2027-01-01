@@ -43,6 +43,8 @@ def _audit_suites_quality(
         all_errors.extend(weak_issues)
     else:
         all_warnings.extend(weak_issues)
+
+
 def _audit_source_dirs(
     project_root: str,
     config: Dict[str, Any],

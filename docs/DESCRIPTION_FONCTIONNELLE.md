@@ -47,9 +47,9 @@ ou la racine du projet) en excluant les dossiers de tests :
   des fichiers `.py` (hors `__init__.py`) et `.js` (désactivable via
   `require_spdx = false`). Non exigé sur `.css` et `.html`.
 * **Documentation & mode `--fix`** : exige une docstring sur chaque module,
-  classe et fonction/méthode Python, et un commentaire immédiatement avant chaque
-  fonction JavaScript. Avec `--fix`, insère automatiquement l'en-tête SPDX et
-  les docstrings/commentaires minimaux manquants en `.py` et `.js`.
+  classe et fonction/méthode Python,( et en mauvaise pratique un commentaire immédiatement avant chaque
+  fonction JavaScript). Avec `--fix`, insère automatiquement l'en-tête SPDX et
+  les docstrings/commentaires minimaux manquants en `.py` et `.js`(docstrings/commentaires automatiques sont une mauvaise pratique).
 * **Intégrité syntaxique IA & compacité** : rejette tout fichier `.py`, `.js`,
   `.css` ou `.html` contenant trois backticks consécutifs littéraux. Bloque
   les lignes compactées en `.py` ainsi qu'en `.js` (dès 2 instructions séparées

@@ -9,6 +9,7 @@ import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 from tests_runner.config_loader import load_project_config, read_full_toml
+from tests_runner.editable_sync import sync_editable_dev_deps
 from tests_runner.url_fixer import repair_project_urls
 
 
@@ -96,7 +97,7 @@ def _install_venv_deps(
 
 
 def resolve_venv_python(project_root: str) -> Optional[str]:
-    """Crée le .venv si absent, installe les dépendances et retourne son Python."""
+    """Crée le .venv si absent, synchronise les -e locaux et retourne son Python."""
     curr_exe: str = os.path.normcase(os.path.abspath(sys.executable))
     pyproject: str = os.path.join(project_root, "pyproject.toml")
     req_txt: str = os.path.join(project_root, "requirements.txt")
@@ -112,6 +113,7 @@ def resolve_venv_python(project_root: str) -> Optional[str]:
         return None
     if os.path.isfile(pyproject) or os.path.isfile(req_txt):
         _install_venv_deps(existing, project_root, pyproject, req_txt)
+    sync_editable_dev_deps(existing, project_root)
     if os.path.normcase(os.path.abspath(existing)) != curr_exe:
         return existing
     return None

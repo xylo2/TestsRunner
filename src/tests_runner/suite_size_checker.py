@@ -25,6 +25,7 @@ from tests_runner.code_size_checker import (
 )
 from tests_runner.effective_lines import get_effective_line_set
 
+
 def measure_file_effective_lines(
     rel_path: str,
     source: str,
@@ -52,6 +53,8 @@ def measure_file_effective_lines(
     w_lim = int(cfg.get("warn_file_lines", WARN_FILE_LINES))
     m_lim = int(cfg.get("max_file_lines", MAX_FILE_LINES))
     return eff_count, w_lim, m_lim
+
+
 def check_e2e_sizes(
     project_root: str,
     e2e_script: Optional[Path] = None,
@@ -92,6 +95,7 @@ def check_e2e_sizes(
             rel_p: str = os.path.relpath(full_path, project_root).replace("\\", "/")
             _audit_single_file_sizes(full_path, rel_p, ext, bounds, out_lists)
     return out_lists
+
 
 def check_test_suite_sizes(
     test_dirs: List[str],
